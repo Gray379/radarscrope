@@ -5,7 +5,7 @@ import { qualityLabel, tagsOf } from '../lib/scoring.js';
 import { BOARDS } from '../lib/sources/lmarena.js';
 import { CAT_LABELS, BOARD_LABELS, LINK_LABELS } from '../lib/labels.js';
 import { descriptionFor, shortOf } from '../lib/describe.js';
-import { aiReady, aiSummary, AI_BASE_HINTS } from '../lib/ai.js';
+import { transportRisk, aiReady, aiSummary, AI_BASE_HINTS } from '../lib/ai.js';
 
 export { CAT_LABELS, BOARD_LABELS, LINK_LABELS };
 
@@ -781,6 +781,12 @@ export function renderSettings(state, actions) {
   const ai = st.ai || {};
   const aiCount = Object.keys(state.aiDescs || {}).length;
   wrap.appendChild(section('AI 接入（可选，用你自己的 Key 生成中文简介）', [
+    (() => {
+      const risk = transportRisk(ai);
+      if (risk.level === 'ok') return null;
+      return h('div', { class: 'small', style: { color: risk.level === 'block' ? 'var(--err)' : 'var(--warn)' }, text: (risk.level === 'block' ? '✘ ' : '⚠ ') + risk.message });
+    })(),
+    h('div', { class: 'small muted', text: '安全策略：Key 只存本机、只发给你填的地址；明文 http 仅对 localhost / 127.0.0.1 / *.local 放行，公网 http 地址一旦填了 Key 会被直接拒绝发送（改用 https 即可）。' }),
     h('div', { class: 'small muted', text: '只要求一个 OpenAI 兼容的 /chat/completions 端点：base URL 填 /v1 结尾的地址（或不带 /v1，会自动补）。Key 只存在本机，除了这个地址之外不会发给任何第三方；不填也能用——模型说明会退回内置规则生成的中文简介。' }),
     h('div', { class: 'slider' }, [
       h('span', { text: 'API 地址' }),

@@ -81,6 +81,15 @@
 3. 回到 **雷达** 页点 **AI 生成中文简介**：只处理当前筛选结果里还没有 AI 简介的模型，单次上限可配（默认 20 个），生成中可**停止**；一个都没成功且连续失败 3 次会自动中止，避免白烧 token。
 4. 单条模型也可以：展开详情 → **AI 生成简介 / AI 重新生成**。
 
+### 安全与隐私
+
+![明文 HTTP 拦截](docs/screenshots/ai-plaintext.png)
+
+- **Key 只存本机**：保存在 chrome.storage.local，除了你自己填的那个 API 地址之外不会发给任何第三方——扩展没有后端，请求由浏览器直连。
+- **明文 HTTP 有硬性限制**：只有 localhost / 127.0.0.1 / *.local 走 http 才被允许；如果填了 Key 又指向公网 http 地址，扩展会**直接拒绝发送**并提示改用 https（避免密钥明文过网）。局域网 IP 的明文地址需要自行在 extension/manifest.json 的 optional_host_permissions 里添加。
+- **权限按需申请**：自定义端点走 Chrome 的可选主机权限（optional_host_permissions），只有你点"测试连接 / 生成"时才按 origin 申请一次，安装时不索取任何第三方站点权限。
+- **AI 简介可清空**：设置页有"清空 AI 简介缓存"；清空后不会自动重跑（会消耗 token）。
+
 几点说明：
 
 - **Key 只存在本机** `chrome.storage.local`，除了你自己填的那个地址之外不会发给任何第三方（本扩展没有后端）。

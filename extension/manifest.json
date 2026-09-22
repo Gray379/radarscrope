@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "LLM Radar — 新模型热度雷达与对比",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "聚合 OpenRouter / models.dev / HuggingFace / LiveBench / Epoch AI 等公开数据源，实时发现高热度新模型并做价格与性能对比，并可用自带 Key 的 AI 生成中文模型说明。",
   "minimum_chrome_version": "116",
   "permissions": [
@@ -23,7 +23,9 @@
   ],
   "optional_host_permissions": [
     "https://*/*",
-    "http://*/*"
+    "http://localhost/*",
+    "http://127.0.0.1/*",
+    "http://*.local/*"
   ],
   "background": {
     "service_worker": "background/service-worker.js",

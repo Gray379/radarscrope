@@ -51,6 +51,43 @@ export function originPattern(baseUrl) {
 }
 
 // 扩展要跨域请求用户自填的域名，必须拿到可选主机权限；非扩展环境（预览/测试）自动跳过
+// 明文 HTTP 的放行范围：本机回环、私有网段、局域网域名
+const LOOPBACK_HOST = /^(localhost|127(\.\d{1,3}){3}|0\.0\.0\.0|::1)$/i;
+const PRIVATE_IP = /^(10(\.\d{1,3}){3}|192\.168(\.\d{1,3}){2}|172\.(1[6-9]|2\d|3[01])(\.\d{1,3}){2})$/;
+const LOCAL_NAME = /(^|\.)(local|localhost|lan|internal|home|localdomain)$/i;
+
+export function isLocalTarget(hostname) {
+  const h = String(hostname || '').replace(/^\[|\]$/g, '');
+  return LOOPBACK_HOST.test(h) || PRIVATE_IP.test(h) || LOCAL_NAME.test(h);
+}
+
+// 传输层风险：https 一律放行；明文 http 只在"没有密钥"或"目标是本机/局域网"时放行，
+// 其余情况直接拒绝，避免把 API Key 明文发到公网。
+export function transportRisk(ai) {
+  const cfg = ai || {};
+  const base = normalizeBaseUrl(cfg.baseUrl);
+  if (!base) return { level: 'ok', message: '' };
+  let u = null;
+  try {
+    u = new URL(base);
+  } catch {
+    return { level: 'ok', message: '' };
+  }
+  if (u.protocol !== 'http:') return { level: 'ok', message: '' };
+  const hasKey = Boolean(String(cfg.apiKey || '').trim());
+  const host = u.hostname;
+  if (!hasKey) {
+    return { level: 'warn', message: '明文 HTTP 连接：没填 Key 不会泄露密钥，但同网络的人仍可能看到请求内容。' };
+  }
+  if (isLocalTarget(host)) {
+    return { level: 'warn', message: '明文 HTTP + 密钥，但目标是本机/局域网地址（' + host + '），风险较低；同网络内仍可能被嗅探。' };
+  }
+  return {
+    level: 'block',
+    message: '已拒绝在明文 HTTP 上发送 API Key：' + host + ' 不是本机或局域网地址，密钥会明文过网。请改用 https，或把服务放到本机（例如 http://localhost:11434/v1）。'
+  };
+}
+
 export async function ensureHostPermission(baseUrl) {
   const origin = originPattern(baseUrl);
   if (!origin) return { ok: false, error: 'API 地址不合法' };
@@ -60,7 +97,17 @@ export async function ensureHostPermission(baseUrl) {
     const has = await perms.contains({ origins: [origin] });
     if (has) return { ok: true, origin };
     const granted = await perms.request({ origins: [origin] });
-    return granted ? { ok: true, origin } : { ok: false, origin, error: '未授权访问 ' + origin + '（可以重新点一次按钮授权）' };
+    if (granted) return { ok: true, origin };
+    let host = '';
+    try {
+      host = new URL(normalizeBaseUrl(baseUrl)).hostname;
+    } catch {
+      host = '';
+    }
+    const plaintextHint = /^http:\/\//i.test(normalizeBaseUrl(baseUrl)) && !isLocalTarget(host)
+      ? '；本扩展只对 https 与 localhost / 127.0.0.1 / *.local 放行明文 HTTP，其他 http 地址需自行在 manifest 的 optional_host_permissions 中添加'
+      : '';
+    return { ok: false, origin, error: '未授权访问 ' + origin + '（可以重新点一次按钮授权）' + plaintextHint };
   } catch (err) {
     return { ok: false, origin, error: String((err && err.message) || err) };
   }
@@ -101,6 +148,8 @@ export async function chat(ai, messages, opts = {}) {
   const url = chatUrl(cfg.baseUrl);
   if (!url) throw new HttpError('未填写 API 地址（设置 → AI 接入）', 0, '');
   if (!cfg.model) throw new HttpError('未填写模型名（设置 → AI 接入）', 0, '');
+  const risk = transportRisk(cfg);
+  if (risk.level === 'block') throw Object.assign(new HttpError(risk.message, 0, url), { code: 'plaintext-key' });
   const headers = { 'content-type': 'application/json' };
   if (cfg.apiKey) headers.authorization = 'Bearer ' + cfg.apiKey;
   const timeoutMs = opts.timeoutMs || AI_TIMEOUT_MS;

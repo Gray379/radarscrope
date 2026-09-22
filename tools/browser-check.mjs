@@ -233,6 +233,37 @@ try {
   check('设置页控件齐全（含 AI 接入与列表放宽）', cfgOk.ranges >= 5 && cfgOk.boxes >= 8 && cfgOk.urlInputs === 9 && cfgOk.aiBase === 1 && cfgOk.aiButtons === 1 && cfgOk.widen, JSON.stringify(cfgOk));
   await shot(page, '06-settings.png', true);
 
+  // 安全加固：公网 http + Key 时设置页要立刻给出红色拦截提示；https 或本地 http 不受影响
+  const riskUi = await page.evaluate(async () => {
+    const set = (el, v) => { el.value = v; el.dispatchEvent(new Event('change', { bubbles: true })); };
+    const base = () => document.querySelector('input[list=ai-base-hints]');
+    const sec = () => [...document.querySelectorAll('.section')].find(s => s.textContent.includes('AI 接入'));
+    const aiKey = () => sec().querySelector('input[type=password]');
+    set(base(), 'http://api.example.com/v1');
+    set(aiKey(), 'sk-secret');
+    await new Promise(r => setTimeout(r, 350));
+    const blocked = sec().textContent;
+    set(base(), 'https://api.example.com/v1');
+    await new Promise(r => setTimeout(r, 350));
+    const https = sec().textContent;
+    set(base(), 'http://localhost:11434/v1');
+    await new Promise(r => setTimeout(r, 350));
+    const local = sec().textContent;
+    return { blocked, https, local };
+  });
+  check('公网 http + Key：设置页直接给红色拦截提示', /拒绝在明文 HTTP 上发送 API Key/.test(riskUi.blocked), riskUi.blocked.slice(0, 90));
+  check('改成 https 后拦截提示消失', !/拒绝在明文 HTTP 上发送 API Key/.test(riskUi.https));
+  check('本地 http 只橙色警告、不拦', /明文 HTTP/.test(riskUi.local) && !/拒绝在明文/.test(riskUi.local), riskUi.local.slice(0, 90));
+  await page.evaluate(async () => {
+    const set = (el, v) => { el.value = v; el.dispatchEvent(new Event('change', { bubbles: true })); };
+    const sec = () => [...document.querySelectorAll('.section')].find(s => s.textContent.includes('AI 接入'));
+    set(sec().querySelector('input[list=ai-base-hints]'), 'http://api.example.com/v1');
+    await new Promise(r => setTimeout(r, 320));
+    sec().scrollIntoView({ block: 'start' });
+  });
+  await new Promise(r => setTimeout(r, 250));
+  await shot(page, '12-settings-ai-plaintext.png');
+
   // AI 接入：填一个必然连不上的本地地址，验证"测试连接"能给出可读错误而不是静默失败
   const aiTest = await page.evaluate(async () => {
     const set = (el, v) => { el.value = v; el.dispatchEvent(new Event('change', { bubbles: true })); };
