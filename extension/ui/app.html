@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>LLM Radar</title>
+<link rel="stylesheet" href="app.css" />
+<link rel="icon" href="data:," />
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <span class="logo">◎</span>
+    <span class="title">LLM Radar</span>
+    <span id="badge-new" class="pill hidden"></span>
+  </div>
+  <div class="actions">
+    <span id="updated" class="muted small"></span>
+    <button id="btn-refresh" class="btn primary">刷新</button>
+    <button id="btn-tab" class="btn" title="在新标签页打开">↗</button>
+  </div>
+</header>
+<nav class="tabs" id="tabs">
+  <button class="tab" data-tab="radar">雷达</button>
+  <button class="tab" data-tab="compare">对比 <span id="sel-count" class="pill hidden"></span></button>
+  <button class="tab" data-tab="chart">图表</button>
+  <button class="tab" data-tab="diag">诊断</button>
+  <button class="tab" data-tab="settings">设置</button>
+</nav>
+<main id="view" class="view"></main>
+<div id="progress" class="progress hidden"></div>
+<div id="toast" class="toast hidden"></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>

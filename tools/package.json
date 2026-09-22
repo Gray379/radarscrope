@@ -1,0 +1,21 @@
+{
+  "name": "llm-radar-devtools",
+  "private": true,
+  "type": "module",
+  "description": "仅开发用途：离线单测夹具、jsdom 冒烟、真实 Chrome 渲染测试、parquet 真值对拍。扩展本体（extension/）零依赖。",
+  "scripts": {
+    "test": "node --test ../tests/*.test.mjs",
+    "smoke": "node smoke-ui.mjs",
+    "browser": "node browser-check.mjs",
+    "preview": "node preview.mjs",
+    "harness": "node harness.mjs",
+    "fixtures": "node build-fixtures.mjs",
+    "parquetFixture": "python make-parquet-fixture.py",
+    "parquetVerify": "python verify-parquet.py"
+  },
+  "devDependencies": {
+    "jsdom": "^26.0.0",
+    "puppeteer-core": "^25.11.0",
+    "hyparquet": "^1.31.1"
+  }
+}

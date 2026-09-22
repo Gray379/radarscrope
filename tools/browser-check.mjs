@@ -1,0 +1,253 @@
+import puppeteer from 'puppeteer-core';
+import { spawn } from 'node:child_process';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const SHOTS = path.join(here, 'shots');
+const PORT = Number(process.argv.includes('--port') ? process.argv[process.argv.indexOf('--port') + 1] : 8899);
+const CHROME = [
+  'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+  'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
+  'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe'
+];
+
+let exe = '';
+for (const c of CHROME) {
+  try { await fs.access(c); exe = c; break; } catch (e) { /* next */ }
+}
+if (!exe) { console.error('未找到 Chrome/Edge'); process.exit(2); }
+await fs.mkdir(SHOTS, { recursive: true });
+
+const server = spawn(process.execPath, [path.join(here, 'preview.mjs'), String(PORT)], { cwd: here, stdio: ['ignore', 'pipe', 'pipe'] });
+server.stdout.on('data', () => {});
+server.stderr.on('data', (d) => console.error('[preview]', String(d).trim()));
+
+async function waitServer(ms = 20000) {
+  const t0 = Date.now();
+  while (Date.now() - t0 < ms) {
+    try {
+      const res = await fetch('http://127.0.0.1:' + PORT + '/__seed.js');
+      if (res.ok) return true;
+    } catch (e) { /* retry */ }
+    await new Promise(r => setTimeout(r, 250));
+  }
+  return false;
+}
+
+const fails = [];
+const check = (name, cond, extra) => {
+  console.log((cond ? '  ✔ ' : '  ✖ ') + name + (cond || !extra ? '' : '  → ' + extra));
+  if (!cond) fails.push(name);
+};
+const shot = (page, name, fullPage) => page.screenshot({ path: path.join(SHOTS, name), fullPage: Boolean(fullPage) });
+
+let browser = null;
+try {
+  if (!await waitServer()) throw new Error('预览服务启动超时');
+  browser = await puppeteer.launch({ executablePath: exe, headless: true, args: ['--no-first-run', '--window-size=1400,1000'] });
+  const page = await browser.newPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(String(e.message || e)));
+  page.on('console', (m) => { if (m.type() === 'error' && !/favicon/i.test(m.text())) errors.push('console: ' + m.text()); });
+  await page.setViewport({ width: 1280, height: 900 });
+  const t0 = Date.now();
+  await page.goto('http://127.0.0.1:' + PORT + '/ui/preview.html', { waitUntil: 'domcontentloaded' });
+  await page.waitForFunction(() => document.querySelectorAll('.card').length > 3, { timeout: 30000 });
+  const boot = Date.now() - t0;
+  console.log('  ⏱ 首屏渲染 ' + boot + 'ms');
+  check('首屏渲染 < 2500ms', boot < 2500, boot + 'ms');
+  check('雷达渲染卡片', await page.$$eval('.card', (e) => e.length) > 3);
+
+  const wideOverflow = await page.evaluate(() => ({
+    overflow: document.documentElement.scrollWidth - window.innerWidth,
+    clippedCards: [...document.querySelectorAll('.card')].filter(c => c.getBoundingClientRect().right > window.innerWidth + 1).length,
+    columns: getComputedStyle(document.querySelector('.card-grid')).gridTemplateColumns
+  }));
+  check('宽屏双列且无溢出/裁切', wideOverflow.overflow <= 2 && wideOverflow.clippedCards === 0, JSON.stringify(wideOverflow));
+
+  const info = await page.evaluate(() => {
+    const txt = document.getElementById('view').textContent;
+    const m = txt.match(/共 (\d+) 个模型，筛选后 (\d+) 个/);
+    return { total: m ? +m[1] : 0, shown: m ? +m[2] : 0, updated: document.getElementById('updated').textContent };
+  });
+  check('统计行正确', info.total > 50, JSON.stringify(info));
+
+  const t = await page.evaluate(() => {
+    const input = document.querySelector('input[type=search]');
+    input.focus();
+    input.value = 'qwen';
+    const t0 = performance.now();
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    const dt = performance.now() - t0;
+    const now = document.querySelector('input[type=search]');
+    const txt = document.getElementById('view').textContent.match(/筛选后 (\d+)/);
+    return { dt, focused: document.activeElement === now, sameNode: now === input, caret: now.selectionStart, shown: document.querySelectorAll('.card').length, matched: txt ? +txt[1] : 0 };
+  });
+  console.log('  ⏱ 单次筛选重渲染 ' + t.dt.toFixed(1) + 'ms（' + t.shown + ' 张卡片）');
+  check('搜索框被复用（不重建，输入法安全）', t.sameNode, JSON.stringify(t));
+  check('输入后焦点与光标保持', t.focused && t.caret === 4, JSON.stringify(t));
+  check('搜索筛选生效', t.matched > 0 && t.matched < info.total, JSON.stringify(t));
+  check('单次重渲染 < 400ms', t.dt < 400, t.dt.toFixed(1) + 'ms');
+  await shot(page, '01-radar-search.png');
+
+  await page.evaluate(() => {
+    const input = document.querySelector('input[type=search]');
+    input.value = '';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await new Promise(r => setTimeout(r, 300));
+  check('清空搜索后恢复全量列表', (await page.$$eval('.card', (e) => e.length)) > t.matched, '');
+
+  const scrollTest = await page.evaluate(async () => {
+    const c = document.getElementById('view');
+    const card = document.querySelectorAll('.card')[30];
+    card.scrollIntoView({ block: 'center' });
+    await new Promise(r => setTimeout(r, 120));
+    const before = c.scrollTop;
+    card.querySelector('input[type=checkbox]').click();
+    await new Promise(r => setTimeout(r, 120));
+    return { before: Math.round(before), after: Math.round(c.scrollTop), selected: document.querySelectorAll('.card.selected').length, checked: document.querySelectorAll('.card input[type=checkbox]:checked').length };
+  });
+  check('勾选不重置滚动位置', Math.abs(scrollTest.after - scrollTest.before) <= 2 && scrollTest.before > 100, JSON.stringify(scrollTest));
+  check('勾选状态与复选框同步', scrollTest.selected === 1 && scrollTest.checked === 1, JSON.stringify(scrollTest));
+
+  const sel = await page.evaluate(async () => {
+    for (const i of [0, 1]) {
+      const box = document.querySelectorAll('.card input[type=checkbox]')[i];
+      box.scrollIntoView({ block: 'center' });
+      box.click();
+      await new Promise(r => setTimeout(r, 60));
+    }
+    return { selected: document.querySelectorAll('.card.selected').length, pill: document.getElementById('sel-count').textContent };
+  });
+  check('可累计选中多个模型', sel.selected === 3 && sel.pill === '3', JSON.stringify(sel));
+  await shot(page, '02-radar-selected.png');
+
+  await page.evaluate(() => {
+    let n = 0;
+    for (const b of document.querySelectorAll('.card[data-key] input[type=checkbox]')) {
+      if (n >= 6) break;
+      if (!b.checked) { b.click(); n++; }
+    }
+  });
+  await new Promise(r => setTimeout(r, 250));
+  const limit = await page.evaluate(() => ({ selected: document.querySelectorAll('.card.selected').length, toast: document.getElementById('toast').textContent, shown: !document.getElementById('toast').classList.contains('hidden') }));
+  check('最多 6 个的硬上限生效并提示', limit.selected === 6 && limit.shown && /6/.test(limit.toast), JSON.stringify(limit));
+
+  await page.evaluate(() => { for (const b of document.querySelectorAll('.card[data-key] input[type=checkbox]:checked')) b.click(); });
+  await new Promise(r => setTimeout(r, 200));
+  check('一键取消全部选择', (await page.$$eval('.card.selected', (e) => e.length)) === 0);
+
+  const sel3 = await page.evaluate(async () => {
+    for (const i of [0, 1, 2]) {
+      document.querySelectorAll('.card[data-key] input[type=checkbox]')[i].click();
+      await new Promise(r => setTimeout(r, 50));
+    }
+    return document.getElementById('sel-count').textContent;
+  });
+  check('重新选中 3 个', sel3 === '3', 'pill=' + sel3);
+
+  await page.evaluate(() => document.querySelectorAll('.tab')[1].click());
+  await new Promise(r => setTimeout(r, 500));
+  const cmp = await page.evaluate(() => ({ rows: document.querySelectorAll('table.cmp tbody tr').length, cols: document.querySelectorAll('table.cmp thead th').length, best: document.querySelectorAll('td.best').length }));
+  const cmpText = await page.evaluate(() => document.querySelector('table.cmp').textContent);
+  check('对比表含 Arena 分类维度行', /Arena 编码/.test(cmpText) && /Arena 数学/.test(cmpText) && /Arena 视觉/.test(cmpText), '');
+  check('对比表 >=20 行 × 3 模型列', cmp.rows >= 20 && cmp.cols === 4, JSON.stringify(cmp));
+  check('对比表高亮最优值', cmp.best > 0, 'best=' + cmp.best);
+  await shot(page, '03-compare.png', true);
+
+  await page.evaluate(() => document.querySelectorAll('.tab')[2].click());
+  await new Promise(r => setTimeout(r, 900));
+  const canvasInfo = await page.evaluate(() => {
+    const c = document.querySelector('canvas');
+    if (!c) return { error: 'no canvas' };
+    const ctx = c.getContext('2d');
+    const d = ctx.getImageData(0, 0, c.width, c.height).data;
+    let painted = 0;
+    for (let i = 3; i < d.length; i += 4 * 37) if (d[i] > 0) painted++;
+    return { w: c.width, h: c.height, painted, dataUrl: c.toDataURL().length };
+  });
+  check('散点图绘制出数据点', canvasInfo.painted > 50, JSON.stringify(canvasInfo));
+  await shot(page, '04-chart.png');
+
+  const metricSwitch = await page.evaluate(async () => {
+    const btns = [...document.querySelectorAll('.filters .seg button')];
+    const labels = btns.map(b => b.textContent);
+    const target = btns.find(b => /编码/.test(b.textContent));
+    if (!target) return { labels, error: 'no 编码 按钮' };
+    target.click();
+    await new Promise(r => setTimeout(r, 700));
+    const c = document.querySelector('canvas');
+    const ctx = c.getContext('2d');
+    const d = ctx.getImageData(0, 0, c.width, c.height).data;
+    let painted = 0;
+    for (let i = 3; i < d.length; i += 4 * 37) if (d[i] > 0) painted++;
+    const muted = [...document.querySelectorAll('#view .small.muted')].map(e => e.textContent).find(t => /vs 混合价格/.test(t)) || '';
+    return { labels, painted, subtitle: muted };
+  });
+  check('图表可按维度切换（含 Arena 编码）', metricSwitch.labels && metricSwitch.labels.length >= 8 && metricSwitch.painted > 20, JSON.stringify(metricSwitch).slice(0, 200));
+  check('切换后有对应说明文案', /Arena 编码/.test(metricSwitch.subtitle || ''), metricSwitch.subtitle);
+  await shot(page, '10-chart-coding.png');
+  await page.evaluate(() => { const b = [...document.querySelectorAll('.filters .seg button')].find(x => /质量分/.test(x.textContent)); if (b) b.click(); });
+
+  await page.evaluate(() => document.querySelectorAll('.tab')[3].click());
+  await new Promise(r => setTimeout(r, 300));
+  const diag = await page.evaluate(() => ({ cards: document.querySelectorAll('.src').length, pre: document.querySelectorAll('pre').length }));
+  check('诊断页每源一张卡片', diag.cards === 8 && diag.pre === 8, JSON.stringify(diag));
+  await shot(page, '05-diagnostics.png', true);
+
+  await page.evaluate(() => document.querySelectorAll('.tab')[4].click());
+  await new Promise(r => setTimeout(r, 300));
+  const cfgOk = await page.evaluate(() => ({
+    ranges: document.querySelectorAll('input[type=range]').length,
+    boxes: document.querySelectorAll('input[type=checkbox]').length,
+    urlInputs: [...document.querySelectorAll('input[type=text]')].filter(i => (i.placeholder || '').includes('http')).length
+  }));
+  check('设置页控件齐全', cfgOk.ranges >= 5 && cfgOk.boxes >= 8 && cfgOk.urlInputs === 8, JSON.stringify(cfgOk));
+  await shot(page, '06-settings.png', true);
+
+  await page.setViewport({ width: 420, height: 900 });
+  await page.evaluate(() => document.querySelectorAll('.tab')[0].click());
+  await new Promise(r => setTimeout(r, 400));
+  const narrow = await page.evaluate(() => ({
+    overflow: document.documentElement.scrollWidth - window.innerWidth,
+    cards: document.querySelectorAll('.card').length,
+    clipped: [...document.querySelectorAll('.card')].filter(c => c.scrollWidth > c.clientWidth + 2).length
+  }));
+  check('侧栏宽度无横向溢出', narrow.overflow <= 2, JSON.stringify(narrow));
+  check('侧栏宽度下卡片不裁切', narrow.clipped === 0, 'clipped=' + narrow.clipped);
+  await shot(page, '07-sidepanel-radar.png');
+  const opened = await page.evaluate(() => {
+    const cards = [...document.querySelectorAll('.card[data-key]')];
+    const target = cards.find(c => /lmarena/.test(c.textContent));
+    if (!target) return { error: '未找到带 LMArena 数据的卡片' };
+    const btn = [...target.querySelectorAll('button')].find(b => /详情|收起/.test(b.textContent));
+    if (btn) btn.click();
+    return { name: (target.querySelector('.card-title') || {}).textContent };
+  });
+  await new Promise(r => setTimeout(r, 300));
+  const detailText = await page.evaluate(() => {
+    const cards = [...document.querySelectorAll('.card[data-key]')];
+    const target = cards.find(c => /lmarena/.test(c.textContent));
+    const d = target ? target.querySelector('.detail') : null;
+    return d ? d.textContent : '';
+  });
+  check('详情面板显示分类 Elo 与上榜榜单', /分类 Elo/.test(detailText) && /上榜榜单/.test(detailText), (opened.name || '') + ' → ' + detailText.slice(0, 90));
+  await shot(page, '08-sidepanel-detail.png');
+  await page.evaluate(() => document.querySelectorAll('.tab')[1].click());
+  await new Promise(r => setTimeout(r, 300));
+  await shot(page, '09-sidepanel-compare.png');
+
+  check('无未捕获错误', errors.length === 0, errors.slice(0, 4).join(' ;; '));
+} catch (err) {
+  fails.push('异常: ' + err.message);
+  console.error('运行异常:', err.message);
+} finally {
+  if (browser) await browser.close().catch(() => {});
+  server.kill();
+}
+
+console.log(fails.length ? '\n浏览器渲染测试失败 ' + fails.length + ' 项: ' + fails.join(' / ') : '\n浏览器渲染测试全部通过，截图在 tools/shots/');
+process.exit(fails.length ? 1 : 0);
