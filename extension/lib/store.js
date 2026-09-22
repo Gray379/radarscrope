@@ -25,13 +25,14 @@ export const SRC_PREFIX = 'src.';
 export const KEY_SETTINGS = 'settings';
 export const KEY_META = 'meta';
 export const KEY_BADGE = 'badge';
+export const KEY_WATCH = 'watch.snapshot';
 export const KEY_AI_DESC = 'ai.desc';
 
 // AI 生成的简介是花钱换来的，单独存一份、并且"清空本地缓存"不会删掉它（只有显式点清空 AI 简介才会删）
 export const AI_DESC_LIMIT = 3000;
 
 // 这些设置项是对象，按"键级合并"写入：局部补丁不会把兄弟键冲掉
-const NESTED_SETTINGS = ['enabled', 'weights', 'notify', 'ai', 'sourceUrls'];
+const NESTED_SETTINGS = ['enabled', 'weights', 'notify', 'ai', 'sourceUrls', 'watch'];
 
 // 串行化写入：并发的 saveSettings 若同时读到旧值会互相覆盖
 let writeChain = Promise.resolve();
@@ -133,6 +134,15 @@ export async function clearAiDescs() {
   const n = Object.keys(all).length;
   await rawRemove(KEY_AI_DESC);
   return n;
+}
+
+export async function getWatchSnapshot() {
+  const obj = await rawGet(KEY_WATCH);
+  return obj[KEY_WATCH] || null;
+}
+
+export async function saveWatchSnapshot(snapshot) {
+  return await rawSet({ [KEY_WATCH]: snapshot });
 }
 
 export async function setBadge(count) {

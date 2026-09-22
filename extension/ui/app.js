@@ -6,7 +6,8 @@ import { scoreAll } from '../lib/scoring.js';
 import { modelsToCsv, modelsToMarkdown, modelsToJson } from '../lib/export.js';
 import { download, fmtAgo } from '../lib/util.js';
 import { testConnection, describeOne, describeModels, ensureHostPermission, friendlyError, aiReady } from '../lib/ai.js';
-import { renderRadarToolbar, renderRadarList, renderCompare, renderChart, renderDiag, renderSettings, sortModels, resolveRadarList } from './views.js';
+import { renderRadarToolbar, renderRadarList, renderWatch, renderCompare, renderChart, renderDiag, renderSettings, sortModels, resolveRadarList } from './views.js';
+import { diffWatch, buildWatchSnapshot } from '../lib/watch.js';
 
 const state = {
   settings: null,
@@ -20,6 +21,8 @@ const state = {
   sort: 'hotness',
   chartMetric: 'quality',
   windowStrict: false,
+  watchDiff: null,
+  watchSnapshot: null,
   filters: { openWeights: false, free: false, vision: false, scored: false, priced: false, minCoverage: 0, minHotness: 0, vendor: null },
   selected: new Set(),
   expanded: new Set(),
@@ -69,6 +72,8 @@ async function reload() {
   state.now = Date.now();
   state.window = merged.settings.radarWindow || state.window;
   state.chartMetric = merged.settings.chartMetric || state.chartMetric;
+  state.watchSnapshot = await store.getWatchSnapshot();
+  state.watchDiff = diffWatch(state.watchSnapshot, state.models, state.settings.watchlist, state.settings.watch, Date.now());
   state.aiDescs = await store.getAiDescs();
   state.usage = await store.storageUsage();
 }
@@ -115,6 +120,7 @@ function render() {
     state.listBox = null;
     clear(view);
     if (state.tab === 'compare') view.appendChild(renderCompare(state, actions));
+    else if (state.tab === 'watch') view.appendChild(renderWatch(state, actions));
     else if (state.tab === 'chart') view.appendChild(renderChart(state, actions));
     else if (state.tab === 'diag') view.appendChild(renderDiag(state, actions));
     else if (state.tab === 'settings') view.appendChild(renderSettings(state, actions));
@@ -145,6 +151,8 @@ async function doRefresh(ids, force) {
     renderProgress();
   }
   await reload();
+  // 关注清单的基准快照由 Service Worker 统一推进（见 background/service-worker.js）：
+  // 前台这里只重新计算"展示用"的 diff，避免两边各推一次导致变动被吞掉
   state.refreshing = false;
   render();
   toast('抓取完成，用时 ' + ((Date.now() - t0) / 1000).toFixed(1) + 's，共 ' + state.models.length + ' 个模型');
@@ -162,6 +170,24 @@ async function pingServiceWorker() {
   } catch (err) {
     /* service worker 未就绪时忽略 */
   }
+}
+
+function updateWatchUI() {
+  const list = (state.settings && state.settings.watchlist) || [];
+  for (const card of view.querySelectorAll('.card[data-key]')) {
+    const on = list.indexOf(card.dataset.key) >= 0;
+    const star = card.querySelector('button.star');
+    if (star) {
+      star.classList.toggle('on', on);
+      star.textContent = on ? '★' : '☆';
+    }
+  }
+  const pill = document.getElementById('watch-count');
+  if (pill) {
+    pill.textContent = String(list.length);
+    pill.classList.toggle('hidden', list.length === 0);
+  }
+  state.toolbar = null;
 }
 
 function updateSelectionUI() {
@@ -215,7 +241,33 @@ const actions = {
     updateSelectionUI();
     render();
   },
-  toggleExpand(key) {
+  async toggleWatch(key) {
+    const list = new Set((state.settings.watchlist || []));
+    const on = !list.has(key);
+    if (on) list.add(key); else list.delete(key);
+    // persist 是异步的：先让本地 state 生效，星标与角标才能立刻响应，避免"点了没反应"
+    state.settings = { ...state.settings, watchlist: [...list] };
+    updateWatchUI();
+    await persist({ watchlist: [...list] });
+    const m = state.models.find(x => x.key === key);
+    toast(on ? '已关注 ' + ((m && m.name) || key) + '，价格 / 名次变动会提醒你' : '已取消关注');
+    if (state.tab === 'watch') render();
+  },
+  async snapshotWatch() {
+    const snap = buildWatchSnapshot(state.models, state.settings.watchlist, Date.now());
+    await store.saveWatchSnapshot(snap);
+    state.watchSnapshot = snap;
+    state.watchDiff = diffWatch(snap, state.models, state.settings.watchlist, state.settings.watch, Date.now());
+    toast('已记录 ' + Object.keys(snap.items).length + ' 个关注模型的当前指标为基准');
+    render();
+  },
+  async clearWatch() {
+    await persist({ watchlist: [] });
+    state.watchDiff = null;
+    render();
+    toast('已清空关注');
+  },
+  async toggleExpand(key) {
     if (state.expanded.has(key)) state.expanded.delete(key);
     else state.expanded.add(key);
     render();
@@ -420,6 +472,7 @@ async function init() {
   const hash = (location.hash || '').replace('#', '');
   state.tab = params.get('tab') || hash || 'radar';
   await reload();
+  updateWatchUI();
   render();
   try {
     await chrome.runtime.sendMessage({ type: 'markViewed' });

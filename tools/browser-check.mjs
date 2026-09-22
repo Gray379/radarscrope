@@ -170,7 +170,7 @@ try {
   });
   check('重新选中 3 个', sel3 === '3', 'pill=' + sel3);
 
-  await page.evaluate(() => document.querySelectorAll('.tab')[1].click());
+  await page.evaluate(() => document.querySelector('.tab[data-tab="compare"]').click());
   await new Promise(r => setTimeout(r, 500));
   const cmp = await page.evaluate(() => ({ rows: document.querySelectorAll('table.cmp tbody tr').length, cols: document.querySelectorAll('table.cmp thead th').length, best: document.querySelectorAll('td.best').length }));
   const cmpText = await page.evaluate(() => document.querySelector('table.cmp').textContent);
@@ -179,7 +179,7 @@ try {
   check('对比表高亮最优值', cmp.best > 0, 'best=' + cmp.best);
   await shot(page, '03-compare.png', true);
 
-  await page.evaluate(() => document.querySelectorAll('.tab')[2].click());
+  await page.evaluate(() => document.querySelector('.tab[data-tab="chart"]').click());
   await new Promise(r => setTimeout(r, 900));
   const canvasInfo = await page.evaluate(() => {
     const c = document.querySelector('canvas');
@@ -213,7 +213,7 @@ try {
   await shot(page, '10-chart-coding.png');
   await page.evaluate(() => { const b = [...document.querySelectorAll('.filters .seg button')].find(x => /质量分/.test(x.textContent)); if (b) b.click(); });
 
-  await page.evaluate(() => document.querySelectorAll('.tab')[3].click());
+  await page.evaluate(() => document.querySelector('.tab[data-tab="diag"]').click());
   await new Promise(r => setTimeout(r, 300));
   const diag = await page.evaluate(() => ({ cards: document.querySelectorAll('.src').length, pre: document.querySelectorAll('pre').length }));
   check('诊断页每源一张卡片', diag.cards === 8 && diag.pre === 8, JSON.stringify(diag));
@@ -222,7 +222,7 @@ try {
   // 回归：手动点时间窗必须真正生效，不能再被"自动放宽"静默覆盖
   const windowFix = await page.evaluate(async () => {
     const sleep = (ms) => new Promise(r => setTimeout(r, ms));
-    document.querySelectorAll('.tab')[0].click();
+    document.querySelector('.tab[data-tab="radar"]').click();
     await sleep(320);
     const cards = () => document.querySelectorAll('.card[data-key]').length;
     const chip = (label) => [...document.querySelectorAll('.filters .seg button')].find(b => b.textContent === label);
@@ -248,7 +248,49 @@ try {
   check('严格模式有提示且可一键恢复放宽', windowFix.n24 >= 10 || (/自动放宽已暂停/.test(windowFix.strictNotice) && windowFix.afterRestore > windowFix.n24), JSON.stringify(windowFix).slice(0, 200));
   await shot(page, '13-window-strict.png');
 
-  await page.evaluate(() => document.querySelectorAll('.tab')[4].click());
+  // 关注清单：点星标 → 关注页出现该模型 → 记录基准 → 详情里给同类替代推荐
+  const watchFlow = await page.evaluate(async () => {
+    const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+    document.querySelector('.tab[data-tab="radar"]').click();
+    await sleep(320);
+    const star = document.querySelector('.card .star');
+    const card = star && star.closest('.card');
+    const name = card ? (card.querySelector('.card-title') || {}).textContent : '';
+    if (star) star.click();
+    await sleep(320);
+    const pill = document.getElementById('watch-count');
+    const starOn = Boolean(document.querySelector('.card .star.on'));
+    document.querySelector('.tab[data-tab="watch"]').click();
+    await sleep(340);
+    const watchText = document.getElementById('view').textContent;
+    const rows = document.querySelectorAll('#view table.cmp tbody tr').length;
+    const snap = [...document.querySelectorAll('.btn')].find(b => /记录当前为基准/.test(b.textContent));
+    if (snap) { snap.click(); await sleep(450); }
+    const afterSnap = document.getElementById('view').textContent;
+    document.querySelector('.tab[data-tab="radar"]').click();
+    await sleep(320);
+    const detailBtn = document.querySelector('.card .card-body button');
+    if (detailBtn) detailBtn.click();
+    await sleep(320);
+    const detail = document.querySelector('.detail');
+    const altText = detail ? detail.textContent : '';
+    return {
+      name,
+      pill: pill ? pill.textContent : null,
+      starOn,
+      hasName: watchText.includes(name),
+      rows,
+      snapOk: /基准/.test(afterSnap),
+      hasAlt: /同类替代推荐/.test(altText),
+      altText: altText.replace(/\s+/g, ' ').slice(0, 150)
+    };
+  });
+  check('点星标即关注：角标计数、关注页出现该模型', watchFlow.starOn && watchFlow.pill === '1' && watchFlow.hasName && watchFlow.rows >= 1, JSON.stringify(watchFlow).slice(0, 220));
+  check('关注页可记录基准快照', watchFlow.snapOk, JSON.stringify(watchFlow).slice(0, 120));
+  check('详情里给出同类替代推荐区块', watchFlow.hasAlt, watchFlow.altText);
+  await shot(page, '14-watch.png');
+
+  await page.evaluate(() => document.querySelector('.tab[data-tab="settings"]').click());
   await new Promise(r => setTimeout(r, 300));
   const cfgOk = await page.evaluate(() => ({
     ranges: document.querySelectorAll('input[type=range]').length,
@@ -330,7 +372,7 @@ try {
       const t = (document.querySelector('.ok-text') || document.querySelector('.err-text') || {}).textContent || '';
       if (/^[✔✘]/.test(t.trim())) { okText = t; break; }
     }
-    document.querySelectorAll('.tab')[0].click();
+    document.querySelector('.tab[data-tab="radar"]').click();
     await sleep(300);
     const genBtn = [...document.querySelectorAll('.btn')].find(b => /^AI 生成中文简介/.test(b.textContent));
     if (!genBtn) return { okText, error: '没有出现 AI 生成按钮' };
@@ -352,7 +394,7 @@ try {
   check('批量生成后卡片显示 AI 简介', aiOk.cards >= 1 && /【AI】/.test(aiOk.sample), JSON.stringify(aiOk));
 
   await page.setViewport({ width: 420, height: 900 });
-  await page.evaluate(() => document.querySelectorAll('.tab')[0].click());
+  await page.evaluate(() => document.querySelector('.tab[data-tab="radar"]').click());
   await new Promise(r => setTimeout(r, 400));
   const narrow = await page.evaluate(() => ({
     overflow: document.documentElement.scrollWidth - window.innerWidth,
@@ -379,7 +421,7 @@ try {
   });
   check('详情面板显示分类 Elo 与上榜榜单', /分类 Elo/.test(detailText) && /上榜榜单/.test(detailText), (opened.name || '') + ' → ' + detailText.slice(0, 90));
   await shot(page, '08-sidepanel-detail.png');
-  await page.evaluate(() => document.querySelectorAll('.tab')[1].click());
+  await page.evaluate(() => document.querySelector('.tab[data-tab="compare"]').click());
   await new Promise(r => setTimeout(r, 300));
   await shot(page, '09-sidepanel-compare.png');
 

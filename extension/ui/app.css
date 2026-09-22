@@ -172,3 +172,11 @@ details summary { cursor: pointer; color: var(--fg2); font-size: 11px; }
   padding: 6px 8px; font-size: 11px; color: var(--fg2);
   background: var(--bg3); border: 1px solid var(--line); border-left: 3px solid var(--warn); border-radius: 6px;
 }
+
+.star { background: none; border: none; color: var(--fg3); font-size: 15px; line-height: 1; cursor: pointer; padding: 0 2px; }
+.star:hover { color: var(--warn); }
+.star.on { color: var(--warn); }
+.watch-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; padding: 2px 0; }
+.watch-row .watch-name { font-weight: 600; min-width: 160px; }
+.alt-row { gap: 8px; }
+.alt-row .alt-name { font-weight: 600; min-width: 130px; }

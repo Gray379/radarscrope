@@ -1,5 +1,6 @@
 import { refreshAll, loadMerged, pickNewModels, commitSeen } from '../lib/pipeline.js';
 import * as store from '../lib/store.js';
+import { diffWatch, watchSummaryLines } from '../lib/watch.js';
 
 const ALARM = 'llm-radar-refresh';
 const NOTIFY_LIMIT = 3;
@@ -38,9 +39,28 @@ async function runRefresh(force, sources) {
       contextMessage: 'LLM Radar 每 ' + settings.refreshMinutes + ' 分钟自动更新'
     });
   }
+  // 关注清单：和上次基准比，价格 / Arena 名次 / 分类分变动够大就提醒
+  const watchKeys = settings.watchlist || [];
+  let watchChanges = 0;
+  if (watchKeys.length) {
+    const prevSnap = await store.getWatchSnapshot();
+    const wDiff = diffWatch(prevSnap, models, watchKeys, settings.watch, Date.now());
+    watchChanges = prevSnap ? wDiff.changed.length : 0;
+    await store.saveWatchSnapshot(wDiff.snapshot);
+    if (watchChanges && settings.notify.enabled) {
+      chrome.notifications.create('llm-radar-watch-' + Date.now(), {
+        type: 'basic',
+        iconUrl: chrome.runtime.getURL('assets/icons/icon128.png'),
+        title: '关注的 ' + watchChanges + ' 个模型有变动',
+        message: watchSummaryLines(wDiff, 3).join('\n'),
+        contextMessage: '价格 / Arena 名次 / 分类分变动'
+      });
+    }
+  }
+
   const badge = found.isFirstRun ? 0 : found.alertable.length;
   await updateBadge(badge);
-  return { results, total: models.length, newCount: found.all.length, alertable: found.alertable.length, firstRun: found.isFirstRun };
+  return { results, total: models.length, newCount: found.all.length, alertable: found.alertable.length, watchChanges, firstRun: found.isFirstRun };
 }
 
 chrome.runtime.onInstalled.addListener(async () => {

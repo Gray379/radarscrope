@@ -36,6 +36,9 @@ export function defaultSettings() {
     notify: { enabled: true, minHotness: 55, onlyOpenWeights: false, vendors: [], includeKeywords: '' },
     ai: defaultAiSettings(),
     radarWindow: '30d',
+    // 关注清单：收藏的模型 key，以及判定"变动"的阈值
+    watchlist: [],
+    watch: { pricePct: 5, eloPoints: 5, rankDelta: 3, catPoints: 10 },
     autoWidenMin: DEFAULT_AUTO_WIDEN_MIN,
     chartMetric: 'quality',
     minHotness: 0,
@@ -52,6 +55,8 @@ export function mergeSettings(raw) {
   out.weights = { ...def.weights, ...(src.weights || {}) };
   out.notify = { ...def.notify, ...(src.notify || {}) };
   out.ai = { ...def.ai, ...(src.ai || {}) };
+  out.watch = { ...def.watch, ...(src.watch || {}) };
+  out.watchlist = Array.isArray(src.watchlist) ? src.watchlist.filter(k => typeof k === 'string') : [];
   out.sources = { ...(src.sources || {}) };
   if (!Array.isArray(out.arenaBoards)) out.arenaBoards = def.arenaBoards;
   if (!Number.isFinite(Number(out.autoWidenMin))) out.autoWidenMin = def.autoWidenMin;

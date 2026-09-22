@@ -2,6 +2,8 @@ import { h, clear, chip, bar, btn, kvRow, section, link, txt } from './h.js';
 import { fmtMoney, fmtTokens, fmtInt, fmtDate, fmtAgo, clamp, DAY } from '../lib/util.js';
 import { vendorDisplay, VENDOR_NAMES, titleCase } from '../lib/schema.js';
 import { qualityLabel, tagsOf } from '../lib/scoring.js';
+import { fmtWatchMetrics } from '../lib/watch.js';
+import { alternatives, altReason } from '../lib/similar.js';
 import { BOARDS } from '../lib/sources/lmarena.js';
 import { CAT_LABELS, BOARD_LABELS, LINK_LABELS } from '../lib/labels.js';
 import { descriptionFor, shortOf } from '../lib/describe.js';
@@ -85,6 +87,10 @@ export function applyFilters(models, state, windowId) {
     if (f.scored && m.qualityScore === null) continue;
     if (f.priced && m.price.blended === null) continue;
     if (f.vendor && m.vendor !== f.vendor) continue;
+    if (f.watched) {
+      const list = (state.settings && state.settings.watchlist) || [];
+      if (list.indexOf(m.key) < 0) continue;
+    }
     const cov = m.hotness ? m.hotness.coverage : 0;
     if (f.minCoverage && cov < f.minCoverage) continue;
     if (f.minHotness && (!m.hotness || m.hotness.score < f.minHotness)) continue;
@@ -169,6 +175,7 @@ export function renderDetail(m, actions, state) {
   box.appendChild(rows);
 
   box.appendChild(renderDescription(m, state, actions));
+  box.appendChild(renderAlternatives(m, state, actions));
   const parts = (m.hotness && m.hotness.parts) || [];
   if (parts.length) {
     const hp = h('div', { class: 'hotparts' });
@@ -267,6 +274,15 @@ export function renderCard(m, index, state, actions) {
   const head = h('div', { class: 'card-head' }, [
     h('span', { class: 'rank', text: '#' + (index + 1) }),
     checkbox,
+    (() => {
+      const watched = ((state.settings && state.settings.watchlist) || []).includes(m.key);
+      return h('button', {
+        class: 'star' + (watched ? ' on' : ''),
+        title: watched ? '取消关注' : '关注：价格 / Arena 名次 / 分类分变动会提醒',
+        text: watched ? '★' : '☆',
+        onclick: () => actions.toggleWatch(m.key)
+      });
+    })(),
     h('div', { style: { flex: '1', minWidth: '0' } }, [
       h('div', { class: 'card-title', text: m.name }),
       h('div', { class: 'card-sub' }, [
@@ -312,6 +328,86 @@ export function renderCard(m, index, state, actions) {
   return card;
 }
 
+export function renderAlternatives(m, state, actions) {
+  const box = h('div', { class: 'hotparts' });
+  const alt = alternatives(m, state.models || [], {});
+  box.appendChild(h('div', { class: 'small muted', text: '同类替代推荐（跨厂商一起比，按质量分与混合价推导）' }));
+  const add = (label, item, kind) => {
+    const o = item.model;
+    box.appendChild(h('div', { class: 'row alt-row' }, [
+      h('span', { class: 'lbl', text: label }),
+      h('span', { class: 'alt-name', text: o.name }),
+      h('span', { class: 'small muted', text: altReason(kind, item, alt.self) }),
+      btn('加入对比', () => actions.toggleSelect(o.key), 'ghost'),
+      btn('☆ 关注', () => actions.toggleWatch(o.key), 'ghost')
+    ]));
+  };
+  for (const x of alt.cheaper) add('更便宜', x, 'cheaper');
+  for (const x of alt.stronger) add('更强', x, 'stronger');
+  if (!alt.cheaper.length && !alt.stronger.length) {
+    box.appendChild(h('div', { class: 'small muted', text: alt.reason || '同价位、同能力里没有明显更优的替代（也可能是有价格的模型太少）' }));
+  }
+  return box;
+}
+
+export function renderWatch(state, actions) {
+  const wrap = h('div');
+  const keys = (state.settings && state.settings.watchlist) || [];
+  const models = keys.map(k => state.models.find(m => m.key === k)).filter(Boolean);
+  const diff = state.watchDiff || { changed: [], added: [], removed: [], prevAt: null, snapshot: null };
+  wrap.appendChild(h('div', { class: 'filters' }, [
+    h('span', { class: 'small muted', text: '关注 ' + keys.length + ' 个模型' + (diff.prevAt ? ' · 基准快照 ' + fmtAgo(diff.prevAt) : ' · 还没有基准快照') }),
+    btn('记录当前为基准', () => actions.snapshotWatch(), 'primary', '把当前指标存为基准，之后刷新即可对比出变动'),
+    keys.length ? btn('清空关注', () => actions.clearWatch(), 'ghost') : null
+  ].filter(Boolean)));
+
+  if (!keys.length) {
+    wrap.appendChild(h('div', { class: 'empty', text: '还没有关注任何模型。回到「雷达」列表，点卡片上的 ☆ 即可关注；之后它的价格、Arena 名次、分类分变化会列在这里，并弹桌面通知。' }));
+    return wrap;
+  }
+
+  if (diff.changed.length) {
+    const sec = h('section', { class: 'section' });
+    sec.appendChild(h('div', { class: 'section-head' }, [h('h3', { text: '最近一次对比的变动（' + diff.changed.length + ' 个模型）' })]));
+    const body = h('div', { class: 'section-body' });
+    for (const item of diff.changed) {
+      const row = h('div', { class: 'watch-row' });
+      row.appendChild(h('span', { class: 'watch-name', text: item.name }));
+      for (const c of item.changes) {
+        const good = c.kind === 'price' ? c.dir === 'down' : c.dir === 'up';
+        row.appendChild(chip(c.text, good ? 'ok' : 'warn'));
+      }
+      body.appendChild(row);
+    }
+    sec.appendChild(body);
+    wrap.appendChild(sec);
+  } else if (diff.prevAt) {
+    wrap.appendChild(h('div', { class: 'notice' }, [h('span', { text: '自基准快照（' + fmtAgo(diff.prevAt) + '）以来，关注的模型没有超过阈值的变动。' })]));
+  }
+  if (diff.removed && diff.removed.length) {
+    wrap.appendChild(h('div', { class: 'notice' }, [h('span', { text: '⚠ 有 ' + diff.removed.length + ' 个关注模型这次数据里找不到了（可能改名，或从榜单/仓库消失）。' })]));
+  }
+
+  const table = h('table', { class: 'cmp' });
+  const head = h('tr', {}, ['模型', '当前指标', '混合价 $/1M', 'Arena 综合', '热度', '操作'].map(t => h('th', { text: t })));
+  table.appendChild(h('thead', {}, [head]));
+  const tbody = h('tbody');
+  for (const m of models) {
+    const met = diff.snapshot && diff.snapshot.items ? diff.snapshot.items[m.key] : null;
+    tbody.appendChild(h('tr', {}, [
+      h('td', {}, [h('div', { text: m.name }), h('div', { class: 'small muted', text: vendorDisplay(m.vendor) })]),
+      h('td', { class: 'small', text: fmtWatchMetrics(met) || '—' }),
+      h('td', { text: m.price && m.price.blended !== null ? fmtMoney(m.price.blended) : '—' }),
+      h('td', { text: m.quality && m.quality.arenaElo ? String(Math.round(m.quality.arenaElo)) + (m.quality.arenaRank ? ' (#' + m.quality.arenaRank + ')' : '') : '—' }),
+      h('td', { text: m.hotness ? String(Math.round(m.hotness.score)) : '—' }),
+      h('td', {}, [btn('对比', () => actions.toggleSelect(m.key), 'ghost'), btn('取消关注', () => actions.toggleWatch(m.key), 'ghost')])
+    ]));
+  }
+  table.appendChild(tbody);
+  wrap.appendChild(table);
+  return wrap;
+}
+
 export function renderRadar(state, actions) {
   const wrap = h('div');
   wrap.appendChild(renderRadarToolbar(state, actions));
@@ -347,6 +443,11 @@ export function renderRadarToolbar(state, actions) {
       label
     ]));
   }
+  const watchCount = ((state.settings && state.settings.watchlist) || []).length;
+  quick.appendChild(h('label', { class: 'check' }, [
+    h('input', { type: 'checkbox', checked: f.watched || null, onchange: (e) => actions.setFilter({ watched: e.target.checked }) }),
+    '★ 只看关注' + (watchCount ? '（' + watchCount + '）' : '')
+  ]));
   quick.appendChild(h('span', { class: 'sep' }));
   quick.appendChild(h('span', { class: 'small muted', text: '最低完整度' }));
   quick.appendChild(h('input', {
