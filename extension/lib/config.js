@@ -1,6 +1,6 @@
 import { SOURCES } from './sources/index.js';
 
-export const SCHEMA_VERSION = 3;
+export const SCHEMA_VERSION = 4;
 
 export const WEIGHT_META = [
   { id: 'recency', label: '新鲜度', hint: '按发布日期指数衰减（半衰期 10 天）' },
@@ -8,6 +8,19 @@ export const WEIGHT_META = [
   { id: 'usage', label: '真实调用量', hint: 'OpenRouter 周榜 token 用量占比' },
   { id: 'arena', label: '投票/评测热度', hint: 'LMArena 投票数或评测覆盖度' }
 ];
+
+// 列表不足 autoWidenMin 个时，自动按 WIDEN_STEPS 放宽时间窗（见 ui/views.js 的 resolveRadarList）
+export const DEFAULT_AUTO_WIDEN_MIN = 10;
+export const DEFAULT_AI_BATCH_LIMIT = 20;
+
+export function defaultAiSettings() {
+  return {
+    baseUrl: '',
+    apiKey: '',
+    model: '',
+    batchLimit: DEFAULT_AI_BATCH_LIMIT
+  };
+}
 
 export function defaultSettings() {
   const enabled = {};
@@ -21,7 +34,9 @@ export function defaultSettings() {
     refreshMinutes: 180,
     weights: { recency: 25, hf: 20, usage: 40, arena: 15 },
     notify: { enabled: true, minHotness: 55, onlyOpenWeights: false, vendors: [], includeKeywords: '' },
+    ai: defaultAiSettings(),
     radarWindow: '30d',
+    autoWidenMin: DEFAULT_AUTO_WIDEN_MIN,
     chartMetric: 'quality',
     minHotness: 0,
     showOnlyChat: true,
@@ -36,8 +51,10 @@ export function mergeSettings(raw) {
   out.enabled = { ...def.enabled, ...(src.enabled || {}) };
   out.weights = { ...def.weights, ...(src.weights || {}) };
   out.notify = { ...def.notify, ...(src.notify || {}) };
+  out.ai = { ...def.ai, ...(src.ai || {}) };
   out.sources = { ...(src.sources || {}) };
   if (!Array.isArray(out.arenaBoards)) out.arenaBoards = def.arenaBoards;
+  if (!Number.isFinite(Number(out.autoWidenMin))) out.autoWidenMin = def.autoWidenMin;
   return out;
 }
 

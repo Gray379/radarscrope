@@ -5,7 +5,8 @@ import { loadMerged, refreshSource } from '../lib/pipeline.js';
 import { scoreAll } from '../lib/scoring.js';
 import { modelsToCsv, modelsToMarkdown, modelsToJson } from '../lib/export.js';
 import { download, fmtAgo } from '../lib/util.js';
-import { renderRadarToolbar, renderRadarList, renderCompare, renderChart, renderDiag, renderSettings, applyFilters, sortModels } from './views.js';
+import { testConnection, describeOne, describeModels, ensureHostPermission, friendlyError, aiReady } from '../lib/ai.js';
+import { renderRadarToolbar, renderRadarList, renderCompare, renderChart, renderDiag, renderSettings, sortModels, resolveRadarList } from './views.js';
 
 const state = {
   settings: null,
@@ -26,7 +27,11 @@ const state = {
   listBox: null,
   progress: [],
   usage: null,
-  restat: 0
+  restat: 0,
+  aiDescs: {},
+  aiJob: { busy: false, done: 0, todo: 0 },
+  aiStatus: null,
+  aiAbort: null
 };
 
 const view = document.getElementById('view');
@@ -63,6 +68,7 @@ async function reload() {
   state.now = Date.now();
   state.window = merged.settings.radarWindow || state.window;
   state.chartMetric = merged.settings.chartMetric || state.chartMetric;
+  state.aiDescs = await store.getAiDescs();
   state.usage = await store.storageUsage();
 }
 
@@ -219,7 +225,8 @@ const actions = {
   },
   exportAs(kind) {
     const picked = [...state.selected].map(k => state.models.find(m => m.key === k)).filter(Boolean);
-    const list = picked.length ? picked : sortModels(applyFilters(state.models, state), state.sort);
+    // 没勾选就导出"雷达里实际显示的这批"，与列表（含自动放宽后的时间窗）保持一致
+    const list = picked.length ? picked : sortModels(resolveRadarList(state.models, state).list, state.sort);
     const stamp = new Date().toISOString().slice(0, 10);
     if (kind === 'json') download('llm-radar-' + stamp + '.json', modelsToJson(list), 'application/json');
     else if (kind === 'md') download('llm-radar-' + stamp + '.md', modelsToMarkdown(list), 'text/markdown');
@@ -256,6 +263,135 @@ const actions = {
     await reload();
     render();
     toast('本地缓存已清空，点"刷新"重新抓取');
+  },
+  async aiTest() {
+    const ai = state.settings.ai;
+    if (!aiReady(ai)) {
+      state.aiStatus = { ok: false, text: '先填 API 地址与模型名' };
+      render();
+      return;
+    }
+    state.aiStatus = { ok: true, text: '正在测试连接…' };
+    render();
+    // 必须在用户手势里同步发起授权，否则 chrome.permissions.request 会被拒
+    const perm = await ensureHostPermission(ai.baseUrl);
+    if (!perm.ok) {
+      state.aiStatus = { ok: false, text: '✘ ' + perm.error };
+      render();
+      toast('需要授权访问 ' + perm.origin + ' 才能调用');
+      return;
+    }
+    try {
+      const r = await testConnection(ai);
+      state.aiStatus = { ok: true, text: '✔ 连接正常：' + r.model + '，用时 ' + r.ms + 'ms，回复「' + r.reply + '」' };
+      toast('AI 连接正常（' + r.ms + 'ms）');
+    } catch (err) {
+      const msg = friendlyError(err);
+      state.aiStatus = { ok: false, text: '✘ ' + msg };
+      toast('连接失败：' + msg);
+    }
+    render();
+  },
+  async aiDescribe(key) {
+    const ai = state.settings.ai;
+    const m = state.models.find(x => x.key === key);
+    if (!m) return;
+    if (!aiReady(ai)) {
+      toast('先到"设置 → AI 接入"填 API 地址与模型名');
+      return;
+    }
+    const perm = await ensureHostPermission(ai.baseUrl);
+    if (!perm.ok) {
+      state.aiStatus = { ok: false, text: '✘ ' + perm.error };
+      render();
+      return;
+    }
+    state.aiJob = { busy: true, done: 0, todo: 1 };
+    state.aiStatus = { ok: true, text: '正在生成《' + m.name + '》的简介…' };
+    render();
+    try {
+      const r = await describeOne(m, { ai, now: state.now });
+      state.aiDescs = await store.setAiDesc(m.key, { text: r.text, model: r.model, at: Date.now() });
+      state.aiStatus = { ok: true, text: '✔ 已生成《' + m.name + '》的 AI 简介' };
+      toast('AI 简介已生成');
+    } catch (err) {
+      const msg = friendlyError(err);
+      state.aiStatus = { ok: false, text: '✘ ' + msg };
+      toast('生成失败：' + msg);
+    }
+    state.aiJob = { busy: false, done: 0, todo: 0 };
+    render();
+  },
+  async aiDescribeList() {
+    const ai = state.settings.ai;
+    if (!aiReady(ai)) {
+      state.tab = 'settings';
+      render();
+      toast('先到"设置 → AI 接入"填 API 地址与模型名');
+      return;
+    }
+    const perm = await ensureHostPermission(ai.baseUrl);
+    if (!perm.ok) {
+      state.aiStatus = { ok: false, text: '✘ ' + perm.error };
+      render();
+      return;
+    }
+    const list = sortModels(resolveRadarList(state.models, state).list, state.sort);
+    const limit = Math.max(1, Number(ai.batchLimit) || 20);
+    const controller = new AbortController();
+    state.aiAbort = controller;
+    state.aiJob = { busy: true, done: 0, todo: Math.min(list.length, limit) };
+    state.aiStatus = null;
+    render();
+    let lastRender = 0;
+    let res;
+    try {
+      res = await describeModels(list, {
+        ai,
+        existing: state.aiDescs,
+        limit,
+        now: state.now,
+        signal: controller.signal,
+        onEvent: (ev) => {
+          if (ev.type === 'done') state.aiDescs = { ...state.aiDescs, [ev.key]: ev.entry };
+          state.aiJob = { ...state.aiJob, done: ev.done, todo: ev.todo };
+          const t = Date.now();
+          if (t - lastRender > 250) {
+            lastRender = t;
+            render();
+          }
+        }
+      });
+    } catch (err) {
+      res = { done: [], failed: [{ error: friendlyError(err) }], skipped: 0, truncated: 0, todo: 0 };
+    }
+    if (res.done.length) {
+      const map = { ...state.aiDescs };
+      for (const d of res.done) map[d.key] = { text: d.text, model: d.model, at: d.at };
+      state.aiDescs = await store.saveAiDescs(map);
+    }
+    state.aiJob = { busy: false, done: 0, todo: 0 };
+    state.aiAbort = null;
+    const parts = ['生成 ' + res.done.length + ' 条'];
+    if (res.skipped) parts.push('跳过已有 ' + res.skipped + ' 条');
+    if (res.cancelled) parts.push('已手动停止');
+    else if (res.truncated) parts.push('剩余 ' + res.truncated + ' 条可再点一次');
+    if (res.aborted) parts.push('连续失败已中止');
+    if (res.failed.length) parts.push('失败 ' + res.failed.length + ' 条（' + res.failed[0].error + '）');
+    state.aiStatus = { ok: res.failed.length === 0, text: (res.failed.length ? '✘ ' : '✔ ') + parts.join('，') };
+    render();
+    toast('AI 简介：' + parts.join('，'));
+  },
+  aiCancel() {
+    if (state.aiAbort) state.aiAbort.abort();
+    toast('已请求停止，当前这条结束后就停');
+  },
+  async aiClear() {
+    const n = await store.clearAiDescs();
+    state.aiDescs = {};
+    state.aiStatus = n ? { ok: true, text: '已清空 ' + n + ' 条 AI 简介（下次会重新生成，注意 token 消耗）' } : null;
+    render();
+    toast('已清空 ' + n + ' 条 AI 简介');
   }
 };
 

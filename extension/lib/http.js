@@ -10,7 +10,7 @@ export class HttpError extends Error {
 const DEFAULT_TIMEOUT = 20000;
 
 export async function fetchText(url, opts = {}) {
-  const { timeoutMs = DEFAULT_TIMEOUT, headers = {}, maxBytes = 14 * 1024 * 1024, method = 'GET', signal } = opts;
+  const { timeoutMs = DEFAULT_TIMEOUT, headers = {}, maxBytes = 14 * 1024 * 1024, method = 'GET', body, signal, includeErrorBody = false } = opts;
   const controller = new AbortController();
   const onAbort = () => controller.abort();
   if (signal) {
@@ -23,6 +23,7 @@ export async function fetchText(url, opts = {}) {
     const res = await fetch(url, {
       method,
       headers,
+      body: body === undefined ? undefined : body,
       signal: controller.signal,
       cache: 'no-store',
       credentials: 'omit',
@@ -30,7 +31,14 @@ export async function fetchText(url, opts = {}) {
     });
     const buf = await res.arrayBuffer();
     const ms = Date.now() - t0;
-    if (!res.ok) throw Object.assign(new HttpError('HTTP ' + res.status, res.status, url), { ms });
+    if (!res.ok) {
+      let detail = '';
+      if (includeErrorBody) {
+        const snippet = new TextDecoder('utf-8').decode(buf).replace(/\s+/g, ' ').trim().slice(0, 300);
+        if (snippet) detail = ' — ' + snippet;
+      }
+      throw Object.assign(new HttpError('HTTP ' + res.status + detail, res.status, url), { ms });
+    }
     if (buf.byteLength > maxBytes) throw Object.assign(new HttpError('响应过大 ' + buf.byteLength + 'B', res.status, url), { ms });
     let text = new TextDecoder('utf-8').decode(buf);
     if (/^\uFEFF/.test(text)) text = text.slice(1);
@@ -38,7 +46,10 @@ export async function fetchText(url, opts = {}) {
   } catch (err) {
     const ms = Date.now() - t0;
     if (err instanceof HttpError) { if (err.ms === undefined) err.ms = ms; throw err; }
-    if (err && err.name === 'AbortError') throw Object.assign(new HttpError('超时 ' + timeoutMs + 'ms', 0, url), { ms });
+    if (err && err.name === 'AbortError') {
+      const cancelled = Boolean(signal && signal.aborted);
+      throw Object.assign(new HttpError(cancelled ? '已取消' : '超时 ' + timeoutMs + 'ms', 0, url), { ms, cancelled });
+    }
     throw Object.assign(new HttpError(String((err && err.message) || err), 0, url), { ms });
   } finally {
     clearTimeout(timer);

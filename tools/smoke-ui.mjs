@@ -117,6 +117,24 @@ check('雷达页渲染卡片', radar.querySelectorAll('.card').length > 5, 'card
 check('雷达页含热度分与价格', radar.textContent.includes('热度') && /[$¥]/.test(radar.textContent));
 const firstCard = radar.querySelector('.card');
 check('卡片包含时间与来源标签', firstCard.querySelectorAll('.chip').length >= 2, 'chips=' + firstCard.querySelectorAll('.chip').length);
+check('卡片带中文简介', Boolean(firstCard.querySelector('.card-desc')) && /模型/.test(firstCard.querySelector('.card-desc').textContent), (firstCard.querySelector('.card-desc') || {}).textContent);
+const expandedCard = views.renderDetail(models[0], actions, state);
+check('详情页含模型说明与上游英文原文', expandedCard.textContent.includes('模型说明') && Boolean(expandedCard.querySelector('.desc-box')), expandedCard.querySelector('.desc-box') ? 'ok' : 'missing');
+check('详情页提示可配置 AI 接入', expandedCard.textContent.includes('AI 接入'));
+
+state.settings.autoWidenMin = 10;
+state.models = models;
+const narrow = { ...state, window: '1d' };
+const narrowList = views.renderRadarList(narrow, actions);
+const narrowCount = views.resolveRadarList(models, narrow);
+check('时间窗不足 10 个时自动放宽并提示', narrowList.querySelectorAll('.notice').length === 1 && narrowCount.widened, 'window=' + narrowCount.window + ' n=' + narrowCount.list.length);
+check('自动放宽后按原始窗口提示', narrowList.textContent.includes('24h 内只有'), narrowList.querySelector('.notice') ? narrowList.querySelector('.notice').textContent.slice(0, 40) : 'missing');
+state.settings.autoWidenMin = 0;
+check('关闭自动放宽后不再提示', views.renderRadarList(narrow, actions).querySelectorAll('.notice').length === 0);
+state.settings.autoWidenMin = 10;
+
+const aiBar = views.renderAiBar({ ...state, aiDescs: {}, aiJob: {}, settings: { ...state.settings, ai: { baseUrl: 'https://api.example.com/v1', apiKey: 'k', model: 'm', batchLimit: 5 } } }, actions);
+check('配好 AI 后雷达页出现生成按钮', aiBar.textContent.includes('AI 生成中文简介'));
 
 const priced = models.filter(m => m.price.blended !== null && m.price.prompt !== null);
 const picked = [priced[0], priced[1], models.find(m => m.openWeights === true)];
@@ -138,6 +156,9 @@ check('诊断页含原始响应片段', diag.querySelectorAll('pre').length === 
 const cfg = views.renderSettings(state, actions);
 check('设置页含权重滑块', cfg.querySelectorAll('input[type=range]').length >= 5, 'ranges=' + cfg.querySelectorAll('input[type=range]').length);
 check('设置页含数据源开关', cfg.querySelectorAll('input[type=checkbox]').length >= SOURCES.length);
+check('设置页含 AI 接入区块（地址/Key/模型/测速按钮）', cfg.textContent.includes('AI 接入') && cfg.querySelectorAll('input[list=ai-base-hints]').length === 1 && cfg.textContent.includes('测试连接'));
+check('设置页含常见服务商地址提示', cfg.textContent.includes('api.deepseek.com') && cfg.textContent.includes('localhost:11434'));
+check('设置页含列表自动放宽设置', cfg.textContent.includes('个时自动放宽时间窗') && cfg.textContent.includes('雷达列表'));
 
 const filtered = views.applyFilters(state.models, { ...state, window: '30d', now: Date.now(), query: '', filters: state.filters });
 check('30 天窗口过滤生效', filtered.length > 0 && filtered.length < models.length, filtered.length + '/' + models.length);

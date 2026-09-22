@@ -1,5 +1,6 @@
 import puppeteer from 'puppeteer-core';
 import { spawn } from 'node:child_process';
+import http from 'node:http';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -23,6 +24,22 @@ await fs.mkdir(SHOTS, { recursive: true });
 const server = spawn(process.execPath, [path.join(here, 'preview.mjs'), String(PORT)], { cwd: here, stdio: ['ignore', 'pipe', 'pipe'] });
 server.stdout.on('data', () => {});
 server.stderr.on('data', (d) => console.error('[preview]', String(d).trim()));
+
+// 本地假 AI 服务（OpenAI 兼容 + CORS），离线验证 AI 简介链路
+const aiServer = http.createServer((req, res) => {
+  const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'POST,OPTIONS' };
+  if (req.method === 'OPTIONS') { res.writeHead(204, cors); return res.end(); }
+  let body = '';
+  req.on('data', (c) => { body += c; });
+  req.on('end', () => {
+    let asked = '';
+    try { asked = String(JSON.parse(body).messages.slice(-1)[0].content || ''); } catch { /* ignore */ }
+    const name = (asked.match(/模型：(.+)/) || [])[1] || '这个模型';
+    res.writeHead(200, { ...cors, 'content-type': 'application/json' });
+    res.end(JSON.stringify({ model: 'mock-model', choices: [{ message: { role: 'assistant', content: '【AI】' + name.trim() + ' 是一句话中文简介，用于端到端测试。' } }] }));
+  });
+});
+await new Promise((r) => aiServer.listen(PORT + 1, '127.0.0.1', r));
 
 async function waitServer(ms = 20000) {
   const t0 = Date.now();
@@ -50,7 +67,11 @@ try {
   const page = await browser.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(String(e.message || e)));
-  page.on('console', (m) => { if (m.type() === 'error' && !/favicon/i.test(m.text())) errors.push('console: ' + m.text()); });
+  page.on('console', (m) => {
+    const t = m.text();
+    // 网络层失败（含下面故意测的"连不上的 AI 端点"）不算 JS 异常
+    if (m.type() === 'error' && !/favicon/i.test(t) && !/Failed to load resource/i.test(t)) errors.push('console: ' + t);
+  });
   await page.setViewport({ width: 1280, height: 900 });
   const t0 = Date.now();
   await page.goto('http://127.0.0.1:' + PORT + '/ui/preview.html', { waitUntil: 'domcontentloaded' });
@@ -203,10 +224,72 @@ try {
   const cfgOk = await page.evaluate(() => ({
     ranges: document.querySelectorAll('input[type=range]').length,
     boxes: document.querySelectorAll('input[type=checkbox]').length,
-    urlInputs: [...document.querySelectorAll('input[type=text]')].filter(i => (i.placeholder || '').includes('http')).length
+    urlInputs: [...document.querySelectorAll('input[type=text]')].filter(i => (i.placeholder || '').includes('http')).length,
+    aiBase: document.querySelectorAll('input[list=ai-base-hints]').length,
+    aiButtons: [...document.querySelectorAll('.btn')].filter(b => b.textContent === '测试连接').length,
+    widen: document.body.textContent.includes('个时自动放宽时间窗')
   }));
-  check('设置页控件齐全', cfgOk.ranges >= 5 && cfgOk.boxes >= 8 && cfgOk.urlInputs === 8, JSON.stringify(cfgOk));
+  // 8 个数据源端点输入 + 1 个 AI API 地址输入
+  check('设置页控件齐全（含 AI 接入与列表放宽）', cfgOk.ranges >= 5 && cfgOk.boxes >= 8 && cfgOk.urlInputs === 9 && cfgOk.aiBase === 1 && cfgOk.aiButtons === 1 && cfgOk.widen, JSON.stringify(cfgOk));
   await shot(page, '06-settings.png', true);
+
+  // AI 接入：填一个必然连不上的本地地址，验证"测试连接"能给出可读错误而不是静默失败
+  const aiTest = await page.evaluate(async () => {
+    const set = (el, v) => { el.value = v; el.dispatchEvent(new Event('change', { bubbles: true })); };
+    const base = document.querySelector('input[list=ai-base-hints]');
+    const modelInput = [...document.querySelectorAll('.section')].find(s => s.textContent.includes('AI 接入')).querySelectorAll('input[type=text]')[1];
+    const key = document.querySelector('.section input[type=password]');
+    set(base, 'http://127.0.0.1:59999/v1');
+    set(modelInput, 'test-model');
+    set(key, 'sk-test');
+    await new Promise(r => setTimeout(r, 200));
+    const btn = [...document.querySelectorAll('.btn')].find(b => b.textContent === '测试连接');
+    btn.click();
+    for (let i = 0; i < 40 && !document.querySelector('.err-text'); i++) await new Promise(r => setTimeout(r, 250));
+    const err = document.querySelector('.err-text');
+    const box = [...document.querySelectorAll('.section')].find(s => s.textContent.includes('AI 接入'));
+    box.scrollIntoView({ block: 'start' });
+    return { text: err ? err.textContent : '', status: document.getElementById('toast').textContent };
+  });
+  check('AI 测试连接失败时给出可读错误', /✘/.test(aiTest.text) && /无法访问该地址|超时|鉴权失败|接口不存在/.test(aiTest.text), JSON.stringify(aiTest));
+  await new Promise(r => setTimeout(r, 200));
+  await shot(page, '11-settings-ai.png');
+
+  // 换成本地 mock 的 OpenAI 兼容端点，端到端跑通"测试连接 → 批量生成 → 卡片显示 AI 简介"
+  const aiOk = await page.evaluate(async (aiPort) => {
+    const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+    const set = async (el, v) => { el.value = v; el.dispatchEvent(new Event('change', { bubbles: true })); await sleep(120); };
+    const sec = () => [...document.querySelectorAll('.section')].find(s => s.textContent.includes('AI 接入'));
+    await set(document.querySelector('input[list=ai-base-hints]'), 'http://127.0.0.1:' + aiPort + '/v1');
+    await set(sec().querySelectorAll('input[type=text]')[1], 'mock-model');
+    await set(sec().querySelector('input[type=number]'), '2');
+    [...document.querySelectorAll('.btn')].find(b => b.textContent === '测试连接').click();
+    let okText = '';
+    for (let i = 0; i < 40; i++) {
+      await sleep(250);
+      const t = (document.querySelector('.ok-text') || document.querySelector('.err-text') || {}).textContent || '';
+      if (/^[✔✘]/.test(t.trim())) { okText = t; break; }
+    }
+    document.querySelectorAll('.tab')[0].click();
+    await sleep(300);
+    const genBtn = [...document.querySelectorAll('.btn')].find(b => /^AI 生成中文简介/.test(b.textContent));
+    if (!genBtn) return { okText, error: '没有出现 AI 生成按钮' };
+    genBtn.click();
+    for (let i = 0; i < 60; i++) {
+      await sleep(250);
+      const st = document.getElementById('view').textContent;
+      if (/AI 简介：生成 \d+ 条/.test(st) || document.querySelector('.card-desc .chip')) break;
+    }
+    const marked = [...document.querySelectorAll('.card-desc')].filter(d => d.querySelector('.chip'));
+    return {
+      okText,
+      status: (document.querySelector('.ok-text') || document.querySelector('.err-text') || {}).textContent || '',
+      cards: marked.length,
+      sample: marked.length ? marked[0].textContent : ''
+    };
+  }, PORT + 1);
+  check('AI 测试连接成功并显示模型与耗时', /✔ 连接正常：mock-model/.test(aiOk.okText), JSON.stringify(aiOk));
+  check('批量生成后卡片显示 AI 简介', aiOk.cards >= 1 && /【AI】/.test(aiOk.sample), JSON.stringify(aiOk));
 
   await page.setViewport({ width: 420, height: 900 });
   await page.evaluate(() => document.querySelectorAll('.tab')[0].click());
@@ -247,6 +330,7 @@ try {
 } finally {
   if (browser) await browser.close().catch(() => {});
   server.kill();
+  aiServer.close();
 }
 
 console.log(fails.length ? '\n浏览器渲染测试失败 ' + fails.length + ' 项: ' + fails.join(' / ') : '\n浏览器渲染测试全部通过，截图在 tools/shots/');

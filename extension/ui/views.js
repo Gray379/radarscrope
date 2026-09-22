@@ -3,35 +3,11 @@ import { fmtMoney, fmtTokens, fmtInt, fmtDate, fmtAgo, clamp, DAY } from '../lib
 import { vendorDisplay, VENDOR_NAMES, titleCase } from '../lib/schema.js';
 import { qualityLabel, tagsOf } from '../lib/scoring.js';
 import { BOARDS } from '../lib/sources/lmarena.js';
+import { CAT_LABELS, BOARD_LABELS, LINK_LABELS } from '../lib/labels.js';
+import { descriptionFor, shortOf } from '../lib/describe.js';
+import { aiReady, aiSummary, AI_BASE_HINTS } from '../lib/ai.js';
 
-export const CAT_LABELS = {
-  coding: '编码',
-  math: '数学',
-  instruction_following: '指令遵循',
-  creative_writing: '创意写作',
-  multi_turn: '多轮对话',
-  hard_prompts: '难题',
-  chinese: '中文',
-  japanese: '日语',
-  korean: '韩语',
-  expert: '专家级',
-  captioning: '图像描述',
-  ocr: 'OCR',
-  diagram: '图表理解'
-};
-
-export const BOARD_LABELS = Object.fromEntries(BOARDS.map(b => [b.id, b.label]));
-
-export const LINK_LABELS = {
-  openrouter: 'OpenRouter',
-  modelsdev: 'models.dev',
-  huggingface: 'HuggingFace',
-  lmarena: 'LMArena 榜单',
-  livebench: 'LiveBench',
-  epoch: 'Epoch AI',
-  orank: '用量榜',
-  artificialanalysis: 'Artificial Analysis'
-};
+export { CAT_LABELS, BOARD_LABELS, LINK_LABELS };
 
 export const SORTS = [
   { id: 'hotness', label: '热度' },
@@ -59,9 +35,33 @@ export function modelDate(m) {
   return m.releasedAt || m.firstSeen || null;
 }
 
-export function applyFilters(models, state) {
+// 默认"至少显示 10 个"：列表不足时按这个顺序逐级放宽时间窗
+export const WIDEN_STEPS = { '1d': ['7d', '30d', '90d', 'all'], '7d': ['30d', '90d', 'all'], '30d': ['90d', 'all'], '90d': ['all'], all: [] };
+
+export function autoWidenMin(state) {
+  const v = state && state.settings ? state.settings.autoWidenMin : undefined;
+  const n = Number(v);
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
+
+// 先按用户选的时间窗筛；不足 min 个就逐级放宽，并记录实际用了哪个窗口。
+// 如果连"全部"都凑不够 min，就用最宽的那个窗口（尽可能多显示），由 UI 提示。
+export function resolveRadarList(models, state) {
+  const requested = state.window;
+  const min = autoWidenMin(state);
+  const chain = [requested, ...(WIDEN_STEPS[requested] || [])];
+  let widest = null;
+  for (const w of chain) {
+    const list = applyFilters(models, state, w);
+    widest = { list, window: w };
+    if (!min || list.length >= min) break;
+  }
+  return { ...widest, requestedWindow: requested, widened: widest.window !== requested, min };
+}
+
+export function applyFilters(models, state, windowId) {
   const now = state.now;
-  const days = windowDays(state.window);
+  const days = windowDays(windowId === undefined ? state.window : windowId);
   const q = String(state.query || '').trim().toLowerCase();
   const f = state.filters;
   const out = [];
@@ -112,7 +112,39 @@ function sourceChips(m) {
   return (m.sources || []).map(s => chip(s, s === 'openrouter' ? 'acc' : null));
 }
 
-export function renderDetail(m, actions) {
+export function renderDescription(m, state, actions) {
+  const d = descriptionFor(m, { aiDescs: state && state.aiDescs, now: state && state.now });
+  const box = h('div', { class: 'desc-box' });
+  const head = h('div', { class: 'small muted' }, [
+    h('span', { text: '模型说明 ' }),
+    d.kind === 'ai' ? chip('AI 生成', 'acc') : chip('内置规则', null),
+    d.kind === 'ai' && d.model ? h('span', { text: ' · ' + d.model }) : null,
+    d.kind === 'ai' && d.at ? h('span', { text: ' · ' + fmtAgo(d.at) }) : null
+  ].filter(Boolean));
+  box.appendChild(head);
+  box.appendChild(h('p', { class: 'desc-text', text: d.text }));
+
+  const ai = state && state.settings && state.settings.ai;
+  const row = h('div', { class: 'metrics', style: { marginTop: '4px' } });
+  if (aiReady(ai)) {
+    const busy = state.aiJob && state.aiJob.busy;
+    row.appendChild(btn(d.kind === 'ai' ? 'AI 重新生成' : 'AI 生成简介', () => actions.aiDescribe(m.key), 'ghost'));
+    if (busy) row.appendChild(h('span', { class: 'small muted', text: '（批量生成进行中，稍后再试）' }));
+  } else {
+    row.appendChild(h('span', { class: 'small muted', text: '想让 AI 写更贴合这条模型的说明？去"设置 → AI 接入"填自己的 API。' }));
+  }
+  box.appendChild(row);
+
+  if (d.source && d.source !== d.text) {
+    const details = h('details', { class: 'desc-src' });
+    details.appendChild(h('summary', { text: '上游英文原文' }));
+    details.appendChild(h('p', { class: 'small muted', text: d.source }));
+    box.appendChild(details);
+  }
+  return box;
+}
+
+export function renderDetail(m, actions, state) {
   const box = h('div', { class: 'detail' });
   const rows = h('div', { class: 'grid2' });
   const push = (k, v) => rows.appendChild(kvRow(k, v));
@@ -132,10 +164,7 @@ export function renderDetail(m, actions) {
   push('合并置信度', m.confidence === 'verified' ? '多源一致' : m.confidence === 'probable' ? '疑似同一模型' : '单源');
   box.appendChild(rows);
 
-  if (m.meta && m.meta.description) {
-    box.appendChild(h('p', { class: 'small muted', text: m.meta.description }));
-  }
-
+  box.appendChild(renderDescription(m, state, actions));
   const parts = (m.hotness && m.hotness.parts) || [];
   if (parts.length) {
     const hp = h('div', { class: 'hotparts' });
@@ -230,6 +259,7 @@ export function renderCard(m, index, state, actions) {
     checked: selected || null,
     onchange: () => actions.toggleSelect(m.key)
   });
+  const desc = descriptionFor(m, { aiDescs: state.aiDescs, now: state.now });
   const head = h('div', { class: 'card-head' }, [
     h('span', { class: 'rank', text: '#' + (index + 1) }),
     checkbox,
@@ -243,7 +273,11 @@ export function renderCard(m, index, state, actions) {
         m.confidence === 'probable' ? chip('疑似同一模型', 'warn') : null,
         cov < 50 ? chip('数据不足 ' + cov + '%', 'warn') : null,
         Object.keys(m.priceConflicts || {}).length ? chip('价格源有差异', 'warn') : null
-      ].filter(Boolean))
+      ].filter(Boolean)),
+      h('p', { class: 'card-desc', title: desc.text }, [
+        desc.kind === 'ai' ? chip('AI', 'acc') : null,
+        h('span', { text: shortOf(desc.text) })
+      ])
     ])
   ]);
   card.appendChild(head);
@@ -270,7 +304,7 @@ export function renderCard(m, index, state, actions) {
   ].filter(Boolean));
   body.appendChild(more);
   card.appendChild(body);
-  if (expanded) card.appendChild(renderDetail(m, actions));
+  if (expanded) card.appendChild(renderDetail(m, actions, state));
   return card;
 }
 
@@ -320,13 +354,52 @@ export function renderRadarToolbar(state, actions) {
     quick.appendChild(btn('清除', () => actions.setFilter({ vendor: null }), 'ghost'));
   }
   wrap.appendChild(quick);
+  wrap.appendChild(renderAiBar(state, actions));
   return wrap;
+}
+
+// 雷达页的 AI 简介批量生成入口（只有配好 AI 接入才出现）
+export function renderAiBar(state, actions) {
+  const ai = state.settings && state.settings.ai;
+  const bar = h('div', { class: 'filters' });
+  const descs = state.aiDescs || {};
+  const have = state.models.filter(m => descs[m.key] && descs[m.key].text).length;
+  if (!aiReady(ai)) {
+    bar.appendChild(h('span', { class: 'small muted', text: '模型说明默认为内置规则生成的中文简介；想要更贴合模型的写法，可在"设置 → AI 接入"里填自己的 API。' }));
+    return bar;
+  }
+  const job = state.aiJob || {};
+  if (job.busy) {
+    bar.appendChild(h('span', { class: 'small', text: 'AI 正在生成简介… ' + (job.done || 0) + ' / ' + (job.todo || 0) }));
+    bar.appendChild(btn('停止', () => actions.aiCancel(), 'ghost'));
+  } else {
+    const limit = Math.max(1, Number(ai.batchLimit) || 20);
+    bar.appendChild(btn('AI 生成中文简介（最多 ' + limit + ' 个）', () => actions.aiDescribeList(), 'ghost', '只处理当前筛选结果里还没有 AI 简介的模型'));
+    if (have) bar.appendChild(h('span', { class: 'small muted', text: '已有 AI 简介 ' + have + ' 个' }));
+  }
+  if (state.aiStatus) {
+    bar.appendChild(h('span', { class: 'small ' + (state.aiStatus.ok ? 'ok-text' : 'err-text'), text: state.aiStatus.text }));
+  }
+  return bar;
 }
 
 export function renderRadarList(state, actions) {
   const wrap = h('div');
-  const list = sortModels(applyFilters(state.models, state), state.sort);
-  wrap.appendChild(h('div', { class: 'small muted', text: '共 ' + state.models.length + ' 个模型，筛选后 ' + list.length + ' 个' + (list.length > 300 ? '（仅显示前 300）' : '') }));
+  const resolved = resolveRadarList(state.models, state);
+  const list = sortModels(resolved.list, state.sort);
+  const windowLabel = (WINDOW_CHOICES.find(w => w.id === resolved.window) || {}).label || resolved.window;
+  wrap.appendChild(h('div', { class: 'small muted', text: '共 ' + state.models.length + ' 个模型，筛选后 ' + list.length + ' 个' + (resolved.widened ? '（已把时间窗放宽到 ' + windowLabel + '）' : '') + (list.length > 300 ? '（仅显示前 300）' : '') }));
+
+  if (resolved.widened) {
+    const reqLabel = (WINDOW_CHOICES.find(w => w.id === resolved.requestedWindow) || {}).label || resolved.requestedWindow;
+    const reqCount = applyFilters(state.models, state, resolved.requestedWindow).length;
+    const stillFew = list.length < resolved.min;
+    wrap.appendChild(h('div', { class: 'notice' }, [
+      h('span', { text: '⚠ ' + reqLabel + ' 内只有 ' + reqCount + ' 个模型' + (stillFew ? '，不足 ' + resolved.min + ' 个' : '') + '，已自动放宽到 ' + windowLabel + (stillFew ? '（已是最宽的时间窗，符合条件的就这么多）' : '') + '。' }),
+      btn('只看 ' + reqLabel, () => actions.setFilter({ window: resolved.requestedWindow }), 'ghost'),
+      btn('关闭自动放宽', () => actions.saveSettings({ autoWidenMin: 0 }), 'ghost', '之后严格按所选时间窗显示，可在设置里重新开启')
+    ]));
+  }
 
   const container = h('div', { class: 'card-grid' });
   list.slice(0, 300).forEach((m, i) => container.appendChild(renderCard(m, i, state, actions)));
@@ -654,6 +727,20 @@ export function renderSettings(state, actions) {
     h('div', { class: 'small muted', text: '国内网络直连 huggingface.co / lmarena 可能失败，已内置 hf-mirror.com 镜像与备用地址。' })
   ]));
 
+  wrap.appendChild(section('雷达列表', [
+    h('div', { class: 'slider' }, [
+      h('span', { text: '列表不足' }),
+      h('input', {
+        type: 'number', min: '0', max: '100', step: '1', style: { width: '64px' },
+        value: String(Number(st.autoWidenMin) || 0),
+        onchange: (e) => actions.saveSettings({ autoWidenMin: Math.max(0, Number(e.target.value) || 0) })
+      }),
+      h('span', { text: '个时自动放宽时间窗' }),
+      h('span', { class: 'small muted', text: '（0 = 关闭，严格按所选时间窗显示）' })
+    ]),
+    h('div', { class: 'small muted', text: '默认 10：例如选"24h"只筛出 3 个模型时，会自动放宽到 7 天 / 30 天 / 90 天 / 全部，直到凑够 10 个，并在列表顶部提示实际用的是哪个窗口。' })
+  ]));
+
   wrap.appendChild(section('抓取与更新', [
     h('div', { class: 'slider' }, [
       h('span', { text: '自动刷新间隔' }),
@@ -690,6 +777,51 @@ export function renderSettings(state, actions) {
       ]);
     })
   ]));
+
+  const ai = st.ai || {};
+  const aiCount = Object.keys(state.aiDescs || {}).length;
+  wrap.appendChild(section('AI 接入（可选，用你自己的 Key 生成中文简介）', [
+    h('div', { class: 'small muted', text: '只要求一个 OpenAI 兼容的 /chat/completions 端点：base URL 填 /v1 结尾的地址（或不带 /v1，会自动补）。Key 只存在本机，除了这个地址之外不会发给任何第三方；不填也能用——模型说明会退回内置规则生成的中文简介。' }),
+    h('div', { class: 'slider' }, [
+      h('span', { text: 'API 地址' }),
+      h('input', {
+        type: 'text', list: 'ai-base-hints', placeholder: '例如 https://api.deepseek.com/v1',
+        value: ai.baseUrl || '',
+        onchange: (e) => actions.saveSettings({ ai: { baseUrl: e.target.value.trim() } })
+      }),
+      h('datalist', { id: 'ai-base-hints' }, AI_BASE_HINTS.map(x => h('option', { value: x.url, label: x.label + '（如 ' + x.model + '）' })))
+    ]),
+    h('div', { class: 'slider' }, [
+      h('span', { text: 'API Key' }),
+      h('input', {
+        type: 'password', placeholder: '本地 Ollama 之类的可留空', value: ai.apiKey || '',
+        onchange: (e) => actions.saveSettings({ ai: { apiKey: e.target.value.trim() } })
+      })
+    ]),
+    h('div', { class: 'slider' }, [
+      h('span', { text: '模型名' }),
+      h('input', {
+        type: 'text', placeholder: '例如 deepseek-chat / gpt-4o-mini / qwen2.5:7b', value: ai.model || '',
+        onchange: (e) => actions.saveSettings({ ai: { model: e.target.value.trim() } })
+      })
+    ]),
+    h('div', { class: 'slider' }, [
+      h('span', { text: '单次批量上限' }),
+      h('input', {
+        type: 'number', min: '1', max: '200', step: '1', style: { width: '64px' },
+        value: String(Number(ai.batchLimit) || 20),
+        onchange: (e) => actions.saveSettings({ ai: { batchLimit: Math.max(1, Number(e.target.value) || 20) } })
+      }),
+      h('span', { class: 'small muted', text: '个模型/次，避免一次烧太多 token' })
+    ]),
+    h('div', { class: 'filters' }, [
+      btn('测试连接', () => actions.aiTest(), 'primary', '发一条最小请求，验证地址 / Key / 模型名是否可用'),
+      aiCount ? btn('清空 AI 简介缓存（' + aiCount + '）', () => actions.aiClear(), 'ghost') : null,
+      h('span', { class: 'small muted', text: aiReady(ai) ? '当前：' + aiSummary(ai) : '未配置（仍可用内置中文简介）' })
+    ].filter(Boolean)),
+    state.aiStatus ? h('div', { class: 'small ' + (state.aiStatus.ok ? 'ok-text' : 'err-text'), text: state.aiStatus.text }) : null,
+    h('div', { class: 'small muted', text: '常见地址：' + AI_BASE_HINTS.map(x => x.label + ' ' + x.url).join(' ｜ ') })
+  ].filter(Boolean)));
 
   const wsum = Object.values(st.weights).reduce((a, b) => a + Number(b || 0), 0) || 1;
   const sliders = [['recency', '新鲜度'], ['hf', '开源热度'], ['usage', '调用量'], ['arena', '投票热度']].map(([k, label]) =>
