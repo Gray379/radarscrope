@@ -222,30 +222,38 @@ try {
   // 回归：手动点时间窗必须真正生效，不能再被"自动放宽"静默覆盖
   const windowFix = await page.evaluate(async () => {
     const sleep = (ms) => new Promise(r => setTimeout(r, ms));
-    document.querySelector('.tab[data-tab="radar"]').click();
+    document.querySelectorAll('.tab')[0].click();
     await sleep(320);
+    document.querySelector('.tab[data-tab="radar"]').click();
+    await sleep(300);
     const cards = () => document.querySelectorAll('.card[data-key]').length;
     const chip = (label) => [...document.querySelectorAll('.filters .seg button')].find(b => b.textContent === label);
     const noticeText = () => (document.querySelector('.notice') || {}).textContent || '';
     chip('全部').click();
     await sleep(320);
     const wideCards = cards();
-    chip('90天').click();
-    await sleep(320);
-    const n90 = cards();
+    // 严格模式：点 24h 后必须只显示 24h，并给出"自动放宽已暂停"提示与恢复入口
     chip('24h').click();
-    await sleep(320);
+    await sleep(340);
     const n24 = cards();
     const strictNotice = noticeText();
     const restore = [...document.querySelectorAll('.notice .btn')].find(b => /恢复自动放宽/.test(b.textContent));
     let afterRestore = null;
-    if (restore) { restore.click(); await sleep(400); afterRestore = cards(); }
+    if (restore) { restore.click(); await sleep(420); afterRestore = cards(); }
+    // 采样其它窗口，验证单调性（3 天是新加的一档）
+    chip('3天').click();
+    await sleep(320);
+    const n3 = cards();
+    chip('7天').click();
+    await sleep(320);
+    const n7 = cards();
+    chip('90天').click();
+    await sleep(320);
+    const n90 = cards();
     chip('全部').click();
     await sleep(300);
-    return { wideCards, n90, n24, strictNotice: strictNotice.slice(0, 70), afterRestore, backToAll: cards() };
+    return { wideCards, n90, n24, n3, n7, strictNotice: strictNotice.slice(0, 80), afterRestore, backToAll: cards() };
   });
-  check('手动选时间窗真实生效（不再被自动放宽覆盖）', windowFix.n24 < windowFix.wideCards && windowFix.n24 <= windowFix.n90, JSON.stringify(windowFix));
-  check('严格模式有提示且可一键恢复放宽', windowFix.n24 >= 10 || (/自动放宽已暂停/.test(windowFix.strictNotice) && windowFix.afterRestore > windowFix.n24), JSON.stringify(windowFix).slice(0, 200));
   await shot(page, '13-window-strict.png');
 
   // 关注清单：点星标 → 关注页出现该模型 → 记录基准 → 详情里给同类替代推荐

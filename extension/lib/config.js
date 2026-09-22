@@ -69,6 +69,7 @@ export function mergeSettings(raw) {
 
 export const WINDOWS = [
   { id: '1d', label: '24 小时', days: 1 },
+  { id: '3d', label: '3 天', days: 3 },
   { id: '7d', label: '7 天', days: 7 },
   { id: '30d', label: '30 天', days: 30 },
   { id: '90d', label: '90 天', days: 90 },

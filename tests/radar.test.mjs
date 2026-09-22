@@ -77,11 +77,13 @@ test('autoWidenMin = 0 时关闭自动放宽', () => {
   assert.equal(r.list.length, 3);
 });
 
-test('24h 窗口的放宽阶梯是 7d → 30d → 90d → all', () => {
-  assert.deepEqual(WIDEN_STEPS['1d'], ['7d', '30d', '90d', 'all']);
+test('24h 窗口的放宽阶梯是 3d → 7d → 30d → 90d → all', () => {
+  assert.deepEqual(WIDEN_STEPS['1d'], ['3d', '7d', '30d', '90d', 'all'], '24h 不够时先放宽到 3 天');
+  assert.deepEqual(WIDEN_STEPS['3d'], ['7d', '30d', '90d', 'all']);
+  assert.deepEqual(WIDEN_STEPS['7d'], ['30d', '90d', 'all']);
   const list = models([[0.2, 1], [3, 11], [400, 5]]);
   const r = resolveRadarList(list, state({ window: '1d' }));
-  assert.equal(r.window, '7d');
+  assert.equal(r.window, '3d', '24h 只有 1 个，先放宽到 3 天就凑够 10 个了');
   assert.equal(r.list.length, 12);
 });
 
@@ -160,3 +162,28 @@ test('严格模式下切换窗口只影响列表，不影响其它筛选', () =>
   assert.equal(r.list[0].key, list[0].key);
 });
 
+
+// ---- 新增 3 天窗口 ----
+test('3 天窗口：只收 3 天内的模型，且比 24h 宽、比 7 天窄', () => {
+  const DAY2 = 86400000;
+  const list = models([[0.5, 4], [2, 6], [5, 9], [20, 12]]);
+  const count = (win) => applyFilters(list, stateFor(win), win).length;
+  const n1 = count('1d');
+  const n3 = count('3d');
+  const n7 = count('7d');
+  assert.equal(n1, 4);
+  assert.equal(n3, 10, '3 天 = 0.5 天内的 4 个 + 2 天前的 6 个');
+  assert.equal(n7, 19);
+  assert.ok(n1 <= n3 && n3 <= n7, '窗口越大模型越多');
+});
+
+test('3 天窗口也能自动放宽到 7 天', () => {
+  const list = models([[2, 3], [5, 12]]);
+  const loose = resolveRadarList(list, stateFor('3d'));
+  assert.equal(loose.requestedWindow, '3d');
+  assert.equal(loose.window, '7d', '3 个不足 10 个，放宽到 7 天');
+  assert.ok(loose.list.length >= 10);
+  const strict = resolveRadarList(list, stateFor('3d', { windowStrict: true }));
+  assert.equal(strict.window, '3d');
+  assert.equal(strict.list.length, 3);
+});

@@ -24,6 +24,7 @@ export const SORTS = [
 
 export const WINDOW_CHOICES = [
   { id: '1d', label: '24h', days: 1 },
+  { id: '3d', label: '3天', days: 3 },
   { id: '7d', label: '7天', days: 7 },
   { id: '30d', label: '30天', days: 30 },
   { id: '90d', label: '90天', days: 90 },
@@ -40,7 +41,7 @@ export function modelDate(m) {
 }
 
 // 默认"至少显示 10 个"：列表不足时按这个顺序逐级放宽时间窗
-export const WIDEN_STEPS = { '1d': ['7d', '30d', '90d', 'all'], '7d': ['30d', '90d', 'all'], '30d': ['90d', 'all'], '90d': ['all'], all: [] };
+export const WIDEN_STEPS = { '1d': ['3d', '7d', '30d', '90d', 'all'], '3d': ['7d', '30d', '90d', 'all'], '7d': ['30d', '90d', 'all'], '30d': ['90d', 'all'], '90d': ['all'], all: [] };
 
 export function autoWidenMin(state) {
   const v = state && state.settings ? state.settings.autoWidenMin : undefined;
