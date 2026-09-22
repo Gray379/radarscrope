@@ -1,5 +1,7 @@
 # LLM Radar — 新模型热度雷达与价格/性能对比
 
+<img src="extension/assets/icons/icon128.png" width="88" alt="LLM Radar 图标">
+
 一个 Chrome 扩展（Manifest V3，**零依赖、无后端、无构建步骤**），把多个公开数据源聚合成一份统一的模型档案：既能第一时间发现刚发布的高热度模型，也能横向对比价格、上下文、评测分和真实调用量。
 
 > 为什么自己造：LMArena 只有投票分、Artificial Analysis 只有评测、OpenRouter 只有用量榜、HuggingFace 只有开源仓库——**没有一个工具同时覆盖"新发布 + 热度 + 价格 + 性能"并主动提醒你**。这个扩展就是在做这件事。
@@ -122,7 +124,9 @@ node --test tests/*.test.mjs        # 79 个离线单测（归一化/合并/打�
 node tools/harness.mjs              # 真实联网跑一遍流水线，打印各源耗时、结果与热度 Top 榜
 node tools/harness.mjs huggingface  # 只跑某个源
 node tools/preview.mjs              # 用夹具数据起本地预览服务（无需装扩展）
-python tools/make_icons.py          # 重新生成图标
+python tools/make-icons-from-image.py assets/icon-source.png --flat-bg --trim --pad 0.02
+                                    # 由源图重新生成 16/32/48/128 图标 + 深浅底对比预览
+python tools/make_icons.py          # 没有源图时用代码生成占位图标
 python tools/make-parquet-fixture.py  # 重新生成 LMArena parquet 测试夹具（需 pyarrow）
 python tools/verify-parquet.py      # 用 pyarrow 读线上 parquet 做真值对拍
 

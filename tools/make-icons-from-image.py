@@ -8,7 +8,7 @@
 """
 import os
 import sys
-from PIL import Image, ImageDraw
+from PIL import Image, ImageChops, ImageDraw
 
 SIZES = [16, 32, 48, 128]
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -50,6 +50,20 @@ def trim_uniform(img, tol=12):
     return rgb.crop((left, top, right + 1, bottom + 1))
 
 
+def flatten_bg(img, tol=18):
+    """把四周的纯色底（生成图常见的白底）变成透明，让图标在深浅主题下都干净。"""
+    rgb = img.convert('RGB')
+    w, h = rgb.size
+    px = rgb.load()
+    corners = [px[0, 0], px[w - 1, 0], px[0, h - 1], px[w - 1, h - 1]]
+    base = tuple(sum(c[i] for c in corners) // 4 for i in range(3))
+    diff = ImageChops.difference(rgb, Image.new('RGB', (w, h), base)).convert('L')
+    mask = diff.point(lambda v: 0 if v <= tol else 255)
+    out = img.convert('RGBA')
+    out.putalpha(mask)
+    return out
+
+
 def square(img):
     w, h = img.size
     side = min(w, h)
@@ -77,6 +91,9 @@ def main():
     pad = float(arg_value('--pad', 0.06) or 0.06)
     img = Image.open(src).convert('RGBA')
     print('源图: %s  %dx%d' % (os.path.basename(src), img.width, img.height))
+    if arg_value('--flat-bg', False):
+        img = flatten_bg(img, int(arg_value('--tol', 18)))
+        print('去纯色底: 四角颜色已转为透明')
     if arg_value('--trim', False):
         before = img.size
         img = trim_uniform(img)
