@@ -4,6 +4,8 @@ import { vendorDisplay, VENDOR_NAMES, titleCase } from '../lib/schema.js';
 import { qualityLabel, tagsOf } from '../lib/scoring.js';
 import { fmtWatchMetrics } from '../lib/watch.js';
 import { alternatives, altReason } from '../lib/similar.js';
+import { familyKey, groupFamilies } from '../lib/family.js';
+import { groupByPeriod } from '../lib/timeline.js';
 import { BOARDS } from '../lib/sources/lmarena.js';
 import { CAT_LABELS, BOARD_LABELS, LINK_LABELS } from '../lib/labels.js';
 import { descriptionFor, shortOf } from '../lib/describe.js';
@@ -408,6 +410,95 @@ export function renderWatch(state, actions) {
   return wrap;
 }
 
+export function renderCompactRow(m, state, actions, extra) {
+  const watched = ((state.settings && state.settings.watchlist) || []).indexOf(m.key) >= 0;
+  const selected = state.selected.has(m.key);
+  return h('div', { class: 'fam-row' + (selected ? ' selected' : ''), dataset: { key: m.key } }, [
+    h('input', { type: 'checkbox', checked: selected || null, onchange: () => actions.toggleSelect(m.key) }),
+    h('button', { class: 'star' + (watched ? ' on' : ''), text: watched ? '★' : '☆', title: watched ? '取消关注' : '关注', onclick: () => actions.toggleWatch(m.key) }),
+    h('span', { class: 'fam-name', text: m.name }),
+    h('span', { class: 'small muted', text: vendorDisplay(m.vendor) }),
+    h('span', { class: 'small', text: m.price && m.price.blended !== null ? fmtMoney(m.price.blended) + '/1M' : '价格未知' }),
+    h('span', { class: 'small', text: qualityLabel(m) || '无评测' }),
+    h('span', { class: 'small muted', text: m.context ? fmtTokens(m.context) : '' }),
+    h('span', { class: 'small', text: m.hotness ? '热度 ' + Math.round(m.hotness.score) : '' }),
+    m.openWeights === true ? chip('开源', 'ok') : null,
+    m.firstSeen && !m.releasedAt ? h('span', { class: 'small muted', text: '首次出现 ' + fmtDate(m.firstSeen) }) : (extra || null)
+  ].filter(Boolean));
+}
+
+export function renderFamilyCard(g, index, state, actions) {
+  const expanded = state.expandedFamilies && state.expandedFamilies.has(g.family);
+  const card = h('div', { class: 'card fam-card', dataset: { family: g.family, count: String(g.count) } });
+  const bits = [g.count + ' 个版本'];
+  if (g.priceMin !== null && g.priceMax !== null) {
+    bits.push(g.priceMin === g.priceMax ? fmtMoney(g.priceMin) + '/1M' : fmtMoney(g.priceMin) + ' – ' + fmtMoney(g.priceMax) + '/1M');
+  }
+  if (g.bestQuality) bits.push('最佳质量 ' + (qualityLabel(g.bestQuality) || '—'));
+  if (g.bestCoding) bits.push('最佳编码 ' + Math.round(g.bestCoding.c));
+  if (g.newestAt) bits.push('最新 ' + fmtAgo(g.newestAt, state.now));
+  card.appendChild(h('div', { class: 'card-head' }, [
+    h('span', { class: 'rank', text: '#' + (index + 1) }),
+    h('div', { style: { flex: '1', minWidth: '0' } }, [
+      h('div', { class: 'card-title', text: g.label }),
+      h('div', { class: 'card-sub' }, [chip(g.family, 'acc')].concat(bits.map(t => h('span', { text: t }))))
+    ]),
+    btn(expanded ? '收起' : '展开', () => actions.toggleFamily(g.family), 'ghost', '展开后用完整卡片看每个版本')
+  ]));
+  const body = h('div', { class: 'fam-members' });
+  const shown = expanded ? g.members : g.members.slice(0, 3);
+  for (const m of shown) body.appendChild(renderCompactRow(m, state, actions));
+  card.appendChild(body);
+  if (!expanded && g.count > 3) {
+    card.appendChild(h('div', { class: 'small muted', text: '还有 ' + (g.count - 3) + ' 个版本，点"展开"看全部' }));
+  }
+  return card;
+}
+
+export function renderTimeline(state, actions) {
+  const wrap = h('div');
+  const unit = state.timelineUnit || 'week';
+  const span = Number(state.timelineSpan) || 12;
+  const t = groupByPeriod(state.models, { unit, span, now: state.now });
+  wrap.appendChild(h('div', { class: 'filters' }, [
+    h('span', { class: 'small muted', text: '粒度' }),
+    h('div', { class: 'seg' }, [['week', '按周'], ['month', '按月']].map(([id, label]) => h('button', {
+      class: unit === id ? 'on' : '', text: label, onclick: () => actions.setFilter({ timelineUnit: id })
+    }))),
+    h('span', { class: 'small muted', text: '范围' }),
+    h('div', { class: 'seg' }, [[8, '最近 8 期'], [12, '12 期'], [26, '26 期'], [52, '52 期']].map(([n, label]) => h('button', {
+      class: span === n ? 'on' : '', text: label, onclick: () => actions.setFilter({ timelineSpan: n })
+    })))
+  ]));
+  if (!t.periods.length) {
+    wrap.appendChild(h('div', { class: 'empty', text: '所选范围内没有带发布日期的模型。' }));
+    return wrap;
+  }
+  const bars = h('div', { class: 'tl-bars' }, t.periods.slice().reverse().map(p => h('i', {
+    style: { height: Math.max(4, Math.round((p.count / Math.max(1, t.maxCount)) * 42)) + 'px' },
+    title: p.label + '：' + p.count + ' 个'
+  })));
+  wrap.appendChild(h('section', { class: 'section' }, [
+    h('div', { class: 'small muted', text: '最近 ' + t.periods.length + (unit === 'week' ? ' 周' : ' 个月') + '共 ' + t.total + ' 个新模型' +
+      (t.busiest ? ' · 最热闹：' + t.busiest.label + '（' + t.busiest.count + ' 个）' : '') +
+      (t.topVendors.length ? ' · 最活跃：' + t.topVendors.slice(0, 3).map(v => vendorDisplay(v.vendor) + ' ' + v.count).join('、') : '') }),
+    bars
+  ]));
+  for (const p of t.periods) {
+    const sec = h('section', { class: 'section tl-period' });
+    sec.appendChild(h('div', { class: 'section-head' }, [
+      h('h3', { text: p.label + '（' + p.count + ' 个）' }),
+      h('span', { class: 'small muted', text: p.vendors.slice(0, 4).map(v => vendorDisplay(v.vendor) + ' ' + v.count).join(' · ') + (p.openCount ? ' · 开源 ' + p.openCount : '') })
+    ]));
+    const body = h('div', { class: 'section-body' });
+    for (const m of p.models.slice(0, 40)) body.appendChild(renderCompactRow(m, state, actions));
+    if (p.count > 40) body.appendChild(h('div', { class: 'small muted', text: '还有 ' + (p.count - 40) + ' 个未显示' }));
+    sec.appendChild(body);
+    wrap.appendChild(sec);
+  }
+  return wrap;
+}
+
 export function renderRadar(state, actions) {
   const wrap = h('div');
   wrap.appendChild(renderRadarToolbar(state, actions));
@@ -447,6 +538,10 @@ export function renderRadarToolbar(state, actions) {
   quick.appendChild(h('label', { class: 'check' }, [
     h('input', { type: 'checkbox', checked: f.watched || null, onchange: (e) => actions.setFilter({ watched: e.target.checked }) }),
     '★ 只看关注' + (watchCount ? '（' + watchCount + '）' : '')
+  ]));
+  quick.appendChild(h('label', { class: 'check' }, [
+    h('input', { type: 'checkbox', checked: f.groupFamily || null, onchange: (e) => actions.setFilter({ groupFamily: e.target.checked }) }),
+    '族视图（同系列折叠）'
   ]));
   quick.appendChild(h('span', { class: 'sep' }));
   quick.appendChild(h('span', { class: 'small muted', text: '最低完整度' }));
@@ -516,7 +611,30 @@ export function renderRadarList(state, actions) {
   }
 
   const container = h('div', { class: 'card-grid' });
-  list.slice(0, 300).forEach((m, i) => container.appendChild(renderCard(m, i, state, actions)));
+  if (state.filters.groupFamily && list.length) {
+    const groups = groupFamilies(list, { minSize: 2 });
+    const byFamily = new Map(groups.map(g => [g.family, g]));
+    const emitted = new Set();
+    let rowIndex = 0;
+    for (const m of list) {
+      const g = byFamily.get(familyKey(m));
+      if (g) {
+        if (emitted.has(g.family)) continue;
+        emitted.add(g.family);
+        container.appendChild(renderFamilyCard(g, rowIndex, state, actions));
+      } else {
+        container.appendChild(renderCard(m, rowIndex, state, actions));
+      }
+      rowIndex += 1;
+      if (rowIndex >= 300) break;
+    }
+    const folded = groups.reduce((n, g) => n + g.count, 0);
+    if (groups.length) {
+      wrap.appendChild(h('div', { class: 'small muted', text: '族视图已把 ' + folded + ' 个版本折叠成 ' + groups.length + ' 组（组内按热度排序，点"展开"看完整卡片）' }));
+    }
+  } else {
+    list.slice(0, 300).forEach((m, i) => container.appendChild(renderCard(m, i, state, actions)));
+  }
   if (!list.length) container.appendChild(h('div', { class: 'empty', text: '没有符合条件的模型。试试扩大时间窗，或点右上角"刷新"抓取最新数据。' }));
   wrap.appendChild(container);
   return wrap;

@@ -6,7 +6,7 @@ import { scoreAll } from '../lib/scoring.js';
 import { modelsToCsv, modelsToMarkdown, modelsToJson } from '../lib/export.js';
 import { download, fmtAgo } from '../lib/util.js';
 import { testConnection, describeOne, describeModels, ensureHostPermission, friendlyError, aiReady } from '../lib/ai.js';
-import { renderRadarToolbar, renderRadarList, renderWatch, renderCompare, renderChart, renderDiag, renderSettings, sortModels, resolveRadarList } from './views.js';
+import { renderRadarToolbar, renderRadarList, renderWatch, renderTimeline, renderCompare, renderChart, renderDiag, renderSettings, sortModels, resolveRadarList } from './views.js';
 import { diffWatch, buildWatchSnapshot } from '../lib/watch.js';
 
 const state = {
@@ -23,7 +23,10 @@ const state = {
   windowStrict: false,
   watchDiff: null,
   watchSnapshot: null,
-  filters: { openWeights: false, free: false, vision: false, scored: false, priced: false, minCoverage: 0, minHotness: 0, vendor: null },
+  filters: { openWeights: false, free: false, vision: false, scored: false, priced: false, watched: false, groupFamily: false, minCoverage: 0, minHotness: 0, vendor: null },
+  expandedFamilies: new Set(),
+  timelineUnit: 'week',
+  timelineSpan: 12,
   selected: new Set(),
   expanded: new Set(),
   refreshing: false,
@@ -72,6 +75,8 @@ async function reload() {
   state.now = Date.now();
   state.window = merged.settings.radarWindow || state.window;
   state.chartMetric = merged.settings.chartMetric || state.chartMetric;
+  state.timelineUnit = merged.settings.timelineUnit || state.timelineUnit;
+  state.timelineSpan = Number(merged.settings.timelineSpan) || state.timelineSpan;
   state.watchSnapshot = await store.getWatchSnapshot();
   state.watchDiff = diffWatch(state.watchSnapshot, state.models, state.settings.watchlist, state.settings.watch, Date.now());
   state.aiDescs = await store.getAiDescs();
@@ -121,6 +126,7 @@ function render() {
     clear(view);
     if (state.tab === 'compare') view.appendChild(renderCompare(state, actions));
     else if (state.tab === 'watch') view.appendChild(renderWatch(state, actions));
+    else if (state.tab === 'timeline') view.appendChild(renderTimeline(state, actions));
     else if (state.tab === 'chart') view.appendChild(renderChart(state, actions));
     else if (state.tab === 'diag') view.appendChild(renderDiag(state, actions));
     else if (state.tab === 'settings') view.appendChild(renderSettings(state, actions));
@@ -174,7 +180,7 @@ async function pingServiceWorker() {
 
 function updateWatchUI() {
   const list = (state.settings && state.settings.watchlist) || [];
-  for (const card of view.querySelectorAll('.card[data-key]')) {
+  for (const card of view.querySelectorAll('.card[data-key], .fam-row[data-key]')) {
     const on = list.indexOf(card.dataset.key) >= 0;
     const star = card.querySelector('button.star');
     if (star) {
@@ -191,7 +197,7 @@ function updateWatchUI() {
 }
 
 function updateSelectionUI() {
-  for (const card of view.querySelectorAll('.card[data-key]')) {
+  for (const card of view.querySelectorAll('.card[data-key], .fam-row[data-key]')) {
     const on = state.selected.has(card.dataset.key);
     card.classList.toggle('selected', on);
     const cb = card.querySelector('input[type=checkbox]');
@@ -201,6 +207,9 @@ function updateSelectionUI() {
   selCountEl.classList.add('gray');
   selCountEl.textContent = String(state.selected.size);
 }
+
+// 筛选键白名单：显式列出，避免新增筛选条件时被静默丢弃
+const FILTER_KEYS = ['openWeights', 'free', 'vision', 'scored', 'priced', 'watched', 'groupFamily', 'minCoverage', 'minHotness', 'vendor'];
 
 const actions = {
   setFilter(patch) {
@@ -219,8 +228,13 @@ const actions = {
       state.chartMetric = patch.chartMetric;
       persist({ chartMetric: patch.chartMetric });
     }
+    if (patch.timelineUnit || patch.timelineSpan) {
+      if (patch.timelineUnit) state.timelineUnit = patch.timelineUnit;
+      if (patch.timelineSpan) state.timelineSpan = Number(patch.timelineSpan);
+      persist({ timelineUnit: state.timelineUnit, timelineSpan: state.timelineSpan });
+    }
     if (patch.query !== undefined) state.query = patch.query;
-    for (const k of Object.keys(state.filters)) if (patch[k] !== undefined) state.filters[k] = patch[k];
+    for (const k of FILTER_KEYS) if (patch[k] !== undefined) state.filters[k] = patch[k];
     render();
   },
   toggleSelect(key) {
@@ -266,6 +280,12 @@ const actions = {
     state.watchDiff = null;
     render();
     toast('已清空关注');
+  },
+  toggleFamily(family) {
+    const set = state.expandedFamilies || new Set();
+    if (set.has(family)) set.delete(family); else set.add(family);
+    state.expandedFamilies = set;
+    render();
   },
   async toggleExpand(key) {
     if (state.expanded.has(key)) state.expanded.delete(key);

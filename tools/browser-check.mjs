@@ -290,6 +290,71 @@ try {
   check('详情里给出同类替代推荐区块', watchFlow.hasAlt, watchFlow.altText);
   await shot(page, '14-watch.png');
 
+  // 回归：新加的筛选键必须真的生效（曾经被 setFilter 的白名单静默丢弃）
+  const watchedFilter = await page.evaluate(async () => {
+    const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+    const cards = () => document.querySelectorAll('.card[data-key]').length;
+    const cb = [...document.querySelectorAll('.filters label.check input')].find(i => (i.parentElement.textContent || '').includes('只看关注'));
+    if (!cb) return { error: '没有只看关注开关' };
+    const all = cards();
+    cb.click();
+    await sleep(340);
+    const only = cards();
+    [...document.querySelectorAll('.filters label.check input')].find(i => (i.parentElement.textContent || '').includes('只看关注')).click();
+    await sleep(340);
+    return { all, only, back: cards() };
+  });
+  check('「只看关注」筛选真的生效（不再被静默丢弃）', watchedFilter.only < watchedFilter.all && watchedFilter.back === watchedFilter.all, JSON.stringify(watchedFilter));
+
+  // 族视图：把同系列版本折叠成一组，展开后能看到成员
+  const familyFlow = await page.evaluate(async () => {
+    const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+    document.querySelector('.tab[data-tab="radar"]').click();
+    await sleep(340);
+    const cards = () => document.querySelectorAll('.card[data-key]').length;
+    const toggle = () => [...document.querySelectorAll('.filters label.check input')].find(i => (i.parentElement.textContent || '').includes('族视图'));
+    const before = cards();
+    toggle().click();
+    await sleep(420);
+    const famCards = document.querySelectorAll('.card.fam-card').length;
+    const foldedText = /族视图已把/.test(document.getElementById('view').textContent);
+    const all = [...document.querySelectorAll('.card.fam-card')];
+    // 直接读 data-count（不要解析文本：家族 key 结尾是数字，会和"N 个版本"粘连）
+    const target = all.find(c => Number(c.dataset.count) > 3) || all[0];
+    const fam = target.dataset.family;
+    const need = Number(target.dataset.count);
+    const rowsBefore = target.querySelectorAll('.fam-row').length;
+    target.querySelector('.card-head button').click();
+    await sleep(400);
+    const opened = document.querySelector('.card.fam-card[data-family="' + fam + '"]');
+    const rowsAfter = opened ? opened.querySelectorAll('.fam-row').length : -1;
+    const collapseLabel = opened ? opened.querySelector('.card-head button').textContent : '';
+    if (opened) { opened.querySelector('.card-head button').click(); await sleep(360); }
+    const closed = document.querySelector('.card.fam-card[data-family="' + fam + '"]');
+    const rowsBack = closed ? closed.querySelectorAll('.fam-row').length : -1;
+    toggle().click();
+    await sleep(360);
+    return { before, famCards, foldedText, fam, need, rowsBefore, rowsAfter, collapseLabel, rowsBack, after: cards() };
+  });
+  check('族视图：折叠成家族卡片、展开后行数=成员数、可还原', familyFlow.famCards > 1 && familyFlow.foldedText && familyFlow.need > 3 && familyFlow.rowsBefore === 3 && familyFlow.rowsAfter === familyFlow.need && familyFlow.collapseLabel === '收起' && familyFlow.rowsBack === 3 && familyFlow.after === familyFlow.before, JSON.stringify(familyFlow));
+
+  // 日历：按周分桶 + 节拍条 + 可切按月
+  const tl = await page.evaluate(async () => {
+    const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+    document.querySelector('.tab[data-tab="timeline"]').click();
+    await sleep(420);
+    const text = document.getElementById('view').textContent;
+    const periods = document.querySelectorAll('.tl-period').length;
+    const bars = document.querySelectorAll('.tl-bars i').length;
+    const rows = document.querySelectorAll('#view .fam-row[data-key]').length;
+    const monthBtn = [...document.querySelectorAll('.filters .seg button')].find(b => b.textContent === '按月');
+    if (monthBtn) { monthBtn.click(); await sleep(380); }
+    const monthText = document.getElementById('view').textContent;
+    return { periods, bars, rows, weekOk: /最近 \d+ 周共 \d+ 个新模型/.test(text), monthOk: /个月共/.test(monthText) };
+  });
+  check('日历：按周分桶、节拍条、可切按月', tl.periods > 0 && tl.bars > 0 && tl.rows > 0 && tl.weekOk && tl.monthOk, JSON.stringify(tl));
+  await shot(page, '15-timeline.png');
+
   await page.evaluate(() => document.querySelector('.tab[data-tab="settings"]').click());
   await new Promise(r => setTimeout(r, 300));
   const cfgOk = await page.evaluate(() => ({

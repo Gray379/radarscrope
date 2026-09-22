@@ -173,7 +173,7 @@ const view = document.getElementById('view');
 check('app.js 启动后渲染出内容', view.children.length > 0 && view.textContent.length > 200, 'len=' + view.textContent.length);
 check('顶部显示更新时间', document.getElementById('updated').textContent.length > 0);
 const tabs = [...document.querySelectorAll('.tab')];
-check('页签数量正确', tabs.length === 6, 'tabs=' + tabs.length);
+check('页签数量正确', tabs.length === 7, 'tabs=' + tabs.length);
 for (const tb of tabs) {
   tb.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
   await new Promise(r2 => setTimeout(r2, 60));

@@ -57,7 +57,7 @@ test('manifest：可选主机权限不含明文 http 通配，且模式合法', 
   assert.ok(opt.some(p => p.includes('127.0.0.1')));
   assert.ok(opt.some(p => p.includes('.local')), '局域网 mDNS 名');
   for (const p of opt) assert.ok(/^(https?):\/\/(\*|[a-z0-9.*\-\[\]:]+)\/\*$/i.test(p), '匹配模式应合法: ' + p);
-  assert.equal(manifest.version, '0.2.1');
+  assert.match(manifest.version, /^\d+\.\d+\.\d+$/, '版本号应为 semver（不锁死具体值，避免每次发版都要改测试）');
 });
 
 test('manifest：必需权限里没有 <all_urls> 之类的大范围声明', () => {

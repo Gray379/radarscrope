@@ -41,6 +41,8 @@ export function defaultSettings() {
     watch: { pricePct: 5, eloPoints: 5, rankDelta: 3, catPoints: 10 },
     autoWidenMin: DEFAULT_AUTO_WIDEN_MIN,
     chartMetric: 'quality',
+    timelineUnit: 'week',
+    timelineSpan: 12,
     minHotness: 0,
     showOnlyChat: true,
     sources: {}
@@ -56,6 +58,8 @@ export function mergeSettings(raw) {
   out.notify = { ...def.notify, ...(src.notify || {}) };
   out.ai = { ...def.ai, ...(src.ai || {}) };
   out.watch = { ...def.watch, ...(src.watch || {}) };
+  if (out.timelineUnit !== 'month') out.timelineUnit = 'week';
+  if (!Number.isFinite(Number(out.timelineSpan)) || Number(out.timelineSpan) <= 0) out.timelineSpan = def.timelineSpan;
   out.watchlist = Array.isArray(src.watchlist) ? src.watchlist.filter(k => typeof k === 'string') : [];
   out.sources = { ...(src.sources || {}) };
   if (!Array.isArray(out.arenaBoards)) out.arenaBoards = def.arenaBoards;
