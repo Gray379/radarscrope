@@ -110,3 +110,53 @@ test('完全没有日期的模型只在"全部"窗口出现，放宽能兜住', 
   assert.equal(r.window, 'all');
   assert.equal(r.list.length, 2);
 });
+
+// ---- 手动选时间窗后不再被自动放宽（bug 回归）----
+function stateFor(windowId, extra) {
+  return Object.assign({
+    window: windowId,
+    now: NOW,
+    query: '',
+    filters: { openWeights: false, free: false, vision: false, scored: false, priced: false, minCoverage: 0, minHotness: 0, vendor: null },
+    settings: { autoWidenMin: 10 }
+  }, extra || {});
+}
+
+test('手动点时间窗后进入严格模式：不再自动放宽', () => {
+  const list = models([[0, 2], [3, 20], [40, 50]]);
+  const loose = resolveRadarList(list, stateFor('1d'));
+  assert.equal(loose.strict, false);
+  assert.equal(loose.widened, true, '默认（未手动选窗）会自动放宽');
+  const strict = resolveRadarList(list, stateFor('1d', { windowStrict: true }));
+  assert.equal(strict.strict, true);
+  assert.equal(strict.widened, false, '严格模式下不再放宽');
+  assert.equal(strict.window, '1d');
+  assert.equal(strict.list.length, 2, '严格模式只给所选窗口里的模型');
+});
+
+test('严格模式下哪怕 0 个也不放宽（交给 UI 提示与放宽入口）', () => {
+  const list = models([[3, 20], [40, 50]]);
+  const strict = resolveRadarList(list, stateFor('1d', { windowStrict: true }));
+  assert.equal(strict.list.length, 0);
+  assert.equal(strict.window, '1d');
+  assert.equal(strict.widened, false);
+  assert.ok(resolveRadarList(list, stateFor('1d')).list.length >= 10, '同一批数据在默认模式下会被放宽');
+});
+
+test('autoWidenMin=0 与严格模式都是"不放宽"，但语义标记不同', () => {
+  const list = models([[0, 1], [3, 20]]);
+  const off = resolveRadarList(list, stateFor('1d', { settings: { autoWidenMin: 0 } }));
+  assert.equal(off.widened, false);
+  assert.equal(off.strict, false, '关阈值走的是"不放宽"，不是严格模式标记');
+  assert.equal(off.list.length, 1);
+});
+
+test('严格模式下切换窗口只影响列表，不影响其它筛选', () => {
+  const list = models([[0, 2], [3, 20], [40, 50]]);
+  list[0].openWeights = true;
+  const s = stateFor('1d', { windowStrict: true, filters: { openWeights: true, free: false, vision: false, scored: false, priced: false, minCoverage: 0, minHotness: 0, vendor: null } });
+  const r = resolveRadarList(list, s);
+  assert.equal(r.list.length, 1);
+  assert.equal(r.list[0].key, list[0].key);
+});
+

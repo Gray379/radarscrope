@@ -219,6 +219,35 @@ try {
   check('诊断页每源一张卡片', diag.cards === 8 && diag.pre === 8, JSON.stringify(diag));
   await shot(page, '05-diagnostics.png', true);
 
+  // 回归：手动点时间窗必须真正生效，不能再被"自动放宽"静默覆盖
+  const windowFix = await page.evaluate(async () => {
+    const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+    document.querySelectorAll('.tab')[0].click();
+    await sleep(320);
+    const cards = () => document.querySelectorAll('.card[data-key]').length;
+    const chip = (label) => [...document.querySelectorAll('.filters .seg button')].find(b => b.textContent === label);
+    const noticeText = () => (document.querySelector('.notice') || {}).textContent || '';
+    chip('全部').click();
+    await sleep(320);
+    const wideCards = cards();
+    chip('90天').click();
+    await sleep(320);
+    const n90 = cards();
+    chip('24h').click();
+    await sleep(320);
+    const n24 = cards();
+    const strictNotice = noticeText();
+    const restore = [...document.querySelectorAll('.notice .btn')].find(b => /恢复自动放宽/.test(b.textContent));
+    let afterRestore = null;
+    if (restore) { restore.click(); await sleep(400); afterRestore = cards(); }
+    chip('全部').click();
+    await sleep(300);
+    return { wideCards, n90, n24, strictNotice: strictNotice.slice(0, 70), afterRestore, backToAll: cards() };
+  });
+  check('手动选时间窗真实生效（不再被自动放宽覆盖）', windowFix.n24 < windowFix.wideCards && windowFix.n24 <= windowFix.n90, JSON.stringify(windowFix));
+  check('严格模式有提示且可一键恢复放宽', windowFix.n24 >= 10 || (/自动放宽已暂停/.test(windowFix.strictNotice) && windowFix.afterRestore > windowFix.n24), JSON.stringify(windowFix).slice(0, 200));
+  await shot(page, '13-window-strict.png');
+
   await page.evaluate(() => document.querySelectorAll('.tab')[4].click());
   await new Promise(r => setTimeout(r, 300));
   const cfgOk = await page.evaluate(() => ({

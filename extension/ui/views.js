@@ -49,6 +49,10 @@ export function autoWidenMin(state) {
 export function resolveRadarList(models, state) {
   const requested = state.window;
   const min = autoWidenMin(state);
+  if (state.windowStrict) {
+    const list = applyFilters(models, state, requested);
+    return { list, window: requested, requestedWindow: requested, widened: false, strict: true, min };
+  }
   const chain = [requested, ...(WIDEN_STEPS[requested] || [])];
   let widest = null;
   for (const w of chain) {
@@ -56,7 +60,7 @@ export function resolveRadarList(models, state) {
     widest = { list, window: w };
     if (!min || list.length >= min) break;
   }
-  return { ...widest, requestedWindow: requested, widened: widest.window !== requested, min };
+  return { ...widest, requestedWindow: requested, widened: widest.window !== requested, strict: false, min };
 }
 
 export function applyFilters(models, state, windowId) {
@@ -390,13 +394,22 @@ export function renderRadarList(state, actions) {
   const windowLabel = (WINDOW_CHOICES.find(w => w.id === resolved.window) || {}).label || resolved.window;
   wrap.appendChild(h('div', { class: 'small muted', text: '共 ' + state.models.length + ' 个模型，筛选后 ' + list.length + ' 个' + (resolved.widened ? '（已把时间窗放宽到 ' + windowLabel + '）' : '') + (list.length > 300 ? '（仅显示前 300）' : '') }));
 
-  if (resolved.widened) {
-    const reqLabel = (WINDOW_CHOICES.find(w => w.id === resolved.requestedWindow) || {}).label || resolved.requestedWindow;
+  const labelOf = (id) => (WINDOW_CHOICES.find(w => w.id === id) || {}).label || id;
+  if (resolved.strict) {
+    if (list.length < resolved.min) {
+      const nextWide = (WIDEN_STEPS[resolved.requestedWindow] || [])[0];
+      wrap.appendChild(h('div', { class: 'notice' }, [
+        h('span', { text: '⏸ 自动放宽已暂停：严格显示「' + labelOf(resolved.requestedWindow) + '」的 ' + list.length + ' 个模型' + (list.length === 0 ? '（这个窗口内确实还没有新模型）' : '') + '。' }),
+        nextWide ? btn('放宽到 ' + labelOf(nextWide), () => actions.setFilter({ window: nextWide }), 'ghost', '仍然保持严格模式，只是把手动窗口换到更宽的一档') : null,
+        btn('恢复自动放宽', () => actions.setFilter({ windowStrict: false }), 'ghost', '恢复"不足 ' + resolved.min + ' 个就逐级放宽"的默认行为')
+      ].filter(Boolean)));
+    }
+  } else if (resolved.widened) {
     const reqCount = applyFilters(state.models, state, resolved.requestedWindow).length;
     const stillFew = list.length < resolved.min;
     wrap.appendChild(h('div', { class: 'notice' }, [
-      h('span', { text: '⚠ ' + reqLabel + ' 内只有 ' + reqCount + ' 个模型' + (stillFew ? '，不足 ' + resolved.min + ' 个' : '') + '，已自动放宽到 ' + windowLabel + (stillFew ? '（已是最宽的时间窗，符合条件的就这么多）' : '') + '。' }),
-      btn('只看 ' + reqLabel, () => actions.setFilter({ window: resolved.requestedWindow }), 'ghost'),
+      h('span', { text: '⚠ ' + labelOf(resolved.requestedWindow) + ' 内只有 ' + reqCount + ' 个模型' + (stillFew ? '，不足 ' + resolved.min + ' 个' : '') + '，已自动放宽到 ' + windowLabel + (stillFew ? '（已是最宽的时间窗，符合条件的就这么多）' : '') + '。' }),
+      btn('只看 ' + labelOf(resolved.requestedWindow), () => actions.setFilter({ window: resolved.requestedWindow }), 'primary', '严格只看这一档，不再自动放宽'),
       btn('关闭自动放宽', () => actions.saveSettings({ autoWidenMin: 0 }), 'ghost', '之后严格按所选时间窗显示，可在设置里重新开启')
     ]));
   }
@@ -540,6 +553,51 @@ export const CHART_METRICS = [
   }))
 ];
 
+// ---- 图表数学：纯函数，便于单测（不依赖 DOM）----
+export function niceTicks(min, max, count = 4) {
+  if (!Number.isFinite(min) || !Number.isFinite(max) || max <= min) return [Number.isFinite(min) ? min : 0];
+  const out = [];
+  for (let i = 0; i <= count; i++) out.push(min + (i / count) * (max - min));
+  return out;
+}
+
+export function median(values) {
+  const a = (values || []).filter(v => typeof v === 'number' && Number.isFinite(v)).slice().sort((x, y) => x - y);
+  if (!a.length) return null;
+  const m = Math.floor(a.length / 2);
+  return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2;
+}
+
+export function priceLabel(v) {
+  if (v === null || v === undefined || !Number.isFinite(v)) return '';
+  const round = (x, digits) => Number(Math.round(x * Math.pow(10, digits)) / Math.pow(10, digits));
+  if (v < 0.02) return '$' + round(v, 3);
+  if (v < 1) return '$' + round(v, 2);
+  if (v < 10) return '$' + round(v, 1);
+  return '$' + Math.round(v);
+}
+
+export function chartScale(values, kind) {
+  const vals = (values || []).filter(v => typeof v === 'number' && Number.isFinite(v));
+  if (!vals.length) return { min: 0, max: 1, ticks: [0, 0.5, 1], fmt: (v) => String(Math.round(v * 100)) };
+  if (kind === 'pct') return { min: 0, max: 1, ticks: [0, 0.25, 0.5, 0.75, 1], fmt: (v) => String(Math.round(v * 100)) };
+  const lo = Math.min(...vals);
+  const hi = Math.max(...vals);
+  const margin = Math.max(6, (hi - lo) * 0.18);
+  const min = Math.floor((lo - margin) / 10) * 10;
+  const max = Math.ceil((hi + margin) / 10) * 10;
+  return { min, max, ticks: niceTicks(min, max, 4), fmt: (v) => String(Math.round(v)) };
+}
+
+export function shortModelName(name, max = 18) {
+  const s = String(name || '').replace(/^[^:：]{1,14}[:：]\s*/, '');
+  return s.length > max ? s.slice(0, max - 1) + '…' : s;
+}
+
+function rectsOverlap(a, b) {
+  return !(a.x + a.w < b.x || b.x + b.w < a.x || a.y + a.h < b.y || b.y + b.h < a.y);
+}
+
 export function renderChart(state, actions) {
   const wrap = h('div');
   const list = sortModels(applyFilters(state.models, state), state.sort);
@@ -560,7 +618,8 @@ export function renderChart(state, actions) {
   const legend = h('div', { class: 'chart-legend' }, [
     h('span', {}, [h('i', { style: { background: '#4f8cff' } }), '开放权重']),
     h('span', {}, [h('i', { style: { background: '#ff7a45' } }), '闭源 / 仅 API']),
-    h('span', { text: '点大小 = 热度；点击点可加入对比；免费模型贴左边缘' })
+    h('span', {}, [h('i', { style: { background: 'rgba(46,204,113,.5)' } }), '左上区 = 更便宜且更强']),
+    h('span', { text: '点大小 = 热度 · 虚线 = 中位价/中位分 · 点旁标签 = 该指标前几名 · 点击点加入对比' })
   ]);
   wrap.appendChild(legend);
   const tip = h('div', { class: 'toast hidden' });
@@ -571,75 +630,149 @@ export function renderChart(state, actions) {
 
 function drawScatter(canvas, pts, state, actions, tip, metric) {
   const acc = metric || CHART_METRICS[0];
-  const dpr = window.devicePixelRatio || 1;
-  const rect = canvas.getBoundingClientRect();
-  const w = Math.max(320, Math.round(rect.width));
-  const hgt = Math.max(260, Math.round(rect.height || 380));
-  canvas.width = w * dpr;
-  canvas.height = hgt * dpr;
-  const ctx = canvas.getContext('2d');
-  ctx.scale(dpr, dpr);
-  const pad = { l: 42, r: 12, t: 12, b: 30 };
   const style = getComputedStyle(document.body);
-  const fg2 = style.getPropertyValue('--fg2') || '#9aa4b8';
-  const line = style.getPropertyValue('--line') || '#232a38';
-  ctx.clearRect(0, 0, w, hgt);
+  const readVar = (name, fallback) => String(style.getPropertyValue(name) || '').trim() || fallback;
+  const C = {
+    fg: readVar('--fg', '#e6e9ef'),
+    fg3: readVar('--fg3', '#6b7590'),
+    bg2: readVar('--bg2', '#12161f'),
+    line: readVar('--line', '#232a38')
+  };
+  let drawn = [];
+  let hovered = null;
 
-  const xs = pts.map(p => Math.max(0.01, p.price.blended));
-  const xMin = Math.max(0.01, Math.min(...xs) * 0.6);
-  const xMax = Math.max(...xs) * 1.6;
-  const lx = (v) => pad.l + (Math.log10(Math.max(0.01, v)) - Math.log10(xMin)) / (Math.log10(xMax) - Math.log10(xMin)) * (w - pad.l - pad.r);
-  const ys = pts.map(p => acc.get(p)).filter(v => typeof v === 'number' && Number.isFinite(v));
-  const yMin = acc.kind === 'pct' ? 0 : Math.min(...ys) - 8;
-  const yMax = acc.kind === 'pct' ? 1 : Math.max(...ys) + 8;
-  const ly = (v) => hgt - pad.b - ((v - yMin) / Math.max(1e-6, yMax - yMin)) * (hgt - pad.t - pad.b);
-
-  ctx.strokeStyle = line;
-  ctx.fillStyle = fg2;
-  ctx.font = '10px sans-serif';
-  ctx.beginPath();
-  for (const tick of [0.01, 0.05, 0.1, 0.3, 0.5, 1, 2, 3, 5, 10, 30, 100]) {
-    if (tick < xMin || tick > xMax) continue;
-    const x = lx(tick);
-    ctx.moveTo(x, pad.t);
-    ctx.lineTo(x, hgt - pad.b);
-    ctx.fillText(tick < 1 ? '$' + tick : '$' + tick, x + 2, hgt - pad.b + 12);
-  }
-  const ticks = acc.kind === 'pct' ? [0, 0.25, 0.5, 0.75, 1] : [0, 0.25, 0.5, 0.75, 1].map(t => yMin + t * (yMax - yMin));
-  for (const q of ticks) {
-    const y = ly(q);
-    ctx.moveTo(pad.l, y);
-    ctx.lineTo(w - pad.r, y);
-    ctx.fillText(acc.kind === 'pct' ? String(Math.round(q * 100)) : String(Math.round(q)), 6, y + 3);
-  }
-  ctx.stroke();
-  ctx.fillText('混合价 $/1M（对数）', w / 2 - 40, hgt - 4);
-  ctx.save();
-  ctx.translate(12, hgt / 2 + 30);
-  ctx.rotate(-Math.PI / 2);
-  ctx.fillText(acc.kind === 'pct' ? '相对质量分(0-100)' : acc.label + ' (Elo)', 0, 0);
-  ctx.restore();
-
-  const drawn = [];
-  const maxHot = Math.max(1, ...pts.map(p => (p.hotness && p.hotness.score) || 0));
-  for (const p of pts) {
-    const x = lx(p.price.blended);
-    const y = ly(acc.get(p));
-    const hot = (p.hotness && p.hotness.score) || 0;
-    const r = 2.5 + 4 * Math.sqrt(hot / maxHot);
-    const open = p.openWeights === true;
-    ctx.beginPath();
-    ctx.fillStyle = open ? 'rgba(79,140,255,.75)' : 'rgba(255,122,69,.75)';
-    ctx.arc(x, y, r, 0, Math.PI * 2);
-    ctx.fill();
-    if (state.selected.has(p.key)) {
-      ctx.strokeStyle = '#2ecc71';
-      ctx.lineWidth = 2;
-      ctx.stroke();
+  const paint = () => {
+    const dpr = window.devicePixelRatio || 1;
+    const box = canvas.getBoundingClientRect();
+    const w = Math.max(320, Math.round(box.width));
+    const hgt = Math.max(260, Math.round(box.height || 380));
+    if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(hgt * dpr)) {
+      canvas.width = Math.round(w * dpr);
+      canvas.height = Math.round(hgt * dpr);
     }
-    drawn.push({ x, y, p });
-  }
-  canvas.onmousemove = (e) => {
+    const ctx = canvas.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, hgt);
+    ctx.font = '10px -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif';
+    ctx.textBaseline = 'middle';
+    // 有些环境（测试桩 / 老浏览器）没有 measureText，退化成按字符数估算
+    const textWidth = (s) => {
+      try {
+        const m = ctx.measureText ? ctx.measureText(String(s)) : null;
+        if (m && typeof m.width === 'number' && Number.isFinite(m.width)) return m.width;
+      } catch {
+        /* 忽略，走估算 */
+      }
+      return String(s).length * 5.5;
+    };
+
+    const scale = chartScale(pts.map(p => acc.get(p)), acc.kind);
+    const labelW = Math.max(0, ...scale.ticks.map(t => textWidth(scale.fmt(t))));
+    const pad = { l: Math.ceil(labelW) + 14, r: 18, t: 18, b: 30 };
+
+    const xs = pts.map(p => Math.max(0.01, p.price.blended));
+    const xMin = Math.max(0.01, Math.min(...xs) * 0.6);
+    const xMax = Math.max(0.02, Math.max(...xs) * 1.8);
+    const logMin = Math.log10(xMin);
+    const logSpan = Math.max(1e-6, Math.log10(xMax) - logMin);
+    const lx = (v) => pad.l + ((Math.log10(Math.max(0.01, v)) - logMin) / logSpan) * (w - pad.l - pad.r);
+    const ly = (v) => hgt - pad.b - ((v - scale.min) / Math.max(1e-6, scale.max - scale.min)) * (hgt - pad.t - pad.b);
+
+    ctx.lineWidth = 1;
+    ctx.setLineDash([2, 3]);
+    ctx.strokeStyle = C.line;
+    const xTicks = [0.01, 0.03, 0.1, 0.3, 0.5, 1, 2, 3, 5, 10, 30, 100].filter(t => t >= xMin && t <= xMax);
+    ctx.beginPath();
+    for (const t of xTicks) {
+      const x = Math.round(lx(t)) + 0.5;
+      ctx.moveTo(x, pad.t);
+      ctx.lineTo(x, hgt - pad.b);
+    }
+    for (const t of scale.ticks) {
+      const y = Math.round(ly(t)) + 0.5;
+      ctx.moveTo(pad.l, y);
+      ctx.lineTo(w - pad.r, y);
+    }
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    ctx.fillStyle = C.fg3;
+    ctx.textAlign = 'right';
+    for (const t of scale.ticks) ctx.fillText(scale.fmt(t), pad.l - 7, ly(t));
+    ctx.textAlign = 'center';
+    for (const t of xTicks) ctx.fillText(priceLabel(t), lx(t), hgt - pad.b + 13);
+    ctx.textAlign = 'left';
+
+    const medPrice = median(xs);
+    const medY = median(pts.map(p => acc.get(p)));
+    if (pts.length >= 4 && medPrice !== null && medY !== null) {
+      const mx = lx(medPrice);
+      const my = ly(medY);
+      ctx.fillStyle = 'rgba(46,204,113,.09)';
+      ctx.fillRect(pad.l, pad.t, Math.max(0, mx - pad.l), Math.max(0, my - pad.t));
+      ctx.setLineDash([4, 4]);
+      ctx.strokeStyle = 'rgba(46,204,113,.55)';
+      ctx.beginPath();
+      ctx.moveTo(mx, pad.t);
+      ctx.lineTo(mx, hgt - pad.b);
+      ctx.moveTo(pad.l, my);
+      ctx.lineTo(w - pad.r, my);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = 'rgba(46,204,113,.9)';
+      ctx.fillText('← 更便宜且更强', pad.l + 6, pad.t + 9);
+    }
+
+    ctx.fillStyle = C.fg3;
+    ctx.fillText('↕ ' + (acc.full || acc.label), pad.l + 6, hgt - pad.b - 10);
+    const xTitle = '价格 $/1M（对数轴）→';
+    ctx.fillText(xTitle, w - pad.r - textWidth(xTitle), hgt - 10);
+
+    const maxHot = Math.max(1, ...pts.map(p => (p.hotness && p.hotness.score) || 0));
+    drawn = pts.map(p => {
+      const hot = (p.hotness && p.hotness.score) || 0;
+      return { x: lx(p.price.blended), y: ly(acc.get(p)), p, r: 2.5 + 4.5 * Math.sqrt(hot / maxHot) };
+    });
+    for (const d of drawn) {
+      const open = d.p.openWeights === true;
+      const isSel = state.selected.has(d.p.key);
+      const isHover = hovered && hovered.p.key === d.p.key;
+      ctx.beginPath();
+      ctx.arc(d.x, d.y, d.r + (isHover ? 1.5 : 0), 0, Math.PI * 2);
+      ctx.fillStyle = open ? 'rgba(79,140,255,.78)' : 'rgba(255,122,69,.78)';
+      ctx.fill();
+      if (isSel || isHover) {
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = isSel ? '#2ecc71' : C.fg;
+        ctx.stroke();
+        ctx.lineWidth = 1;
+      }
+    }
+
+    const labelCount = pts.length <= 60 ? 8 : pts.length <= 160 ? 5 : 3;
+    const picked = pts.slice().sort((a, b) => acc.get(b) - acc.get(a)).slice(0, labelCount);
+    for (const p of pts) if (state.selected.has(p.key) && picked.indexOf(p) < 0) picked.push(p);
+    const placed = [];
+    for (const p of picked) {
+      const d = drawn.find(x => x.p === p);
+      if (!d) continue;
+      const text = shortModelName(p.name);
+      const tw = textWidth(text);
+      let tx = d.x + d.r + 4;
+      if (tx + tw > w - pad.r) tx = d.x - d.r - 4 - tw;
+      const rect = { x: tx - 3, y: d.y - 7, w: tw + 6, h: 14 };
+      if (rect.x < pad.l - 2 || placed.some(b => rectsOverlap(b, rect))) continue;
+      placed.push(rect);
+      ctx.globalAlpha = 0.85;
+      ctx.fillStyle = C.bg2;
+      ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = C.fg;
+      ctx.fillText(text, tx, d.y);
+    }
+  };
+
+  const pick = (e) => {
     const r = canvas.getBoundingClientRect();
     const mx = e.clientX - r.left;
     const my = e.clientY - r.top;
@@ -649,6 +782,15 @@ function drawScatter(canvas, pts, state, actions, tip, metric) {
       const dd = (d.x - mx) * (d.x - mx) + (d.y - my) * (d.y - my);
       if (dd < bestD) { bestD = dd; best = d; }
     }
+    return best;
+  };
+
+  paint();
+  canvas.onmousemove = (e) => {
+    const best = pick(e);
+    const changed = (best && best.p.key) !== (hovered && hovered.p.key);
+    hovered = best;
+    if (changed) paint();
     if (best) {
       const m = best.p;
       const mv = acc.get(m);
@@ -658,17 +800,12 @@ function drawScatter(canvas, pts, state, actions, tip, metric) {
       tip.classList.add('hidden');
     }
   };
-  canvas.onmouseleave = () => tip.classList.add('hidden');
+  canvas.onmouseleave = () => {
+    if (hovered) { hovered = null; paint(); }
+    tip.classList.add('hidden');
+  };
   canvas.onclick = (e) => {
-    const r = canvas.getBoundingClientRect();
-    const mx = e.clientX - r.left;
-    const my = e.clientY - r.top;
-    let best = null;
-    let bestD = 400;
-    for (const d of drawn) {
-      const dd = (d.x - mx) * (d.x - mx) + (d.y - my) * (d.y - my);
-      if (dd < bestD) { bestD = dd; best = d; }
-    }
+    const best = pick(e);
     if (best) actions.toggleSelect(best.p.key);
   };
 }

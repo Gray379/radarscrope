@@ -19,6 +19,7 @@ const state = {
   window: '30d',
   sort: 'hotness',
   chartMetric: 'quality',
+  windowStrict: false,
   filters: { openWeights: false, free: false, vision: false, scored: false, priced: false, minCoverage: 0, minHotness: 0, vendor: null },
   selected: new Set(),
   expanded: new Set(),
@@ -180,9 +181,12 @@ const actions = {
     const keys = Object.keys(patch);
     const queryOnly = keys.length > 0 && keys.every(k => k === 'query');
     if (!queryOnly) state.toolbar = null;
-    if (patch.window) {
+    if (patch.window !== undefined) {
       state.window = patch.window;
       persist({ radarWindow: patch.window });
+      state.windowStrict = patch.windowStrict === undefined ? true : Boolean(patch.windowStrict);
+    } else if (patch.windowStrict !== undefined) {
+      state.windowStrict = Boolean(patch.windowStrict);
     }
     if (patch.sort) state.sort = patch.sort;
     if (patch.chartMetric) {
