@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <link rel="icon" href="../assets/icons/icon48.png" />
+    <link rel="stylesheet" href="theme.css" />
+    <link rel="stylesheet" href="hub.css" />
+    <title>RadarScope · 模型与竞赛</title>
+  </head>
+  <body>
+    <header>
+      <div class="logo">
+        <svg
+          viewBox="0 0 32 32"
+          aria-hidden="true"
+          stroke="currentColor"
+          stroke-width="2.4"
+          stroke-linecap="round"
+          fill="none"
+        >
+          <path d="M19 3.4A13 13 0 1 0 28.6 13M18 9a7.4 7.4 0 1 0 5 5" />
+          <path stroke="#85bbff" d="M16 16L27 5" />
+          <circle cx="16" cy="16" r="2.5" fill="white" stroke="none" /></svg
+        ><span>RadarScope</span>
+      </div>
+      <nav aria-label="选择雷达">
+        <button data-view="model">
+          <svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 2l9 5v10l-9 5-9-5V7zM3 7l9 5 9-5m-9 5v10M7.5 4.5l9 5" /></svg
+          >模型雷达<small></small>
+        </button>
+        <button data-view="competition">
+          <svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M6 4h12v5a6 6 0 0 1-12 0zM6 6H2q0 6 5 6m11-6h4q0 6-5 6M12 15v5m-5 1h10" /></svg
+          >竞赛雷达<small></small>
+        </button>
+      </nav>
+      <button id="manage" aria-haspopup="dialog" title="雷达管理">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+          <path d="M3 7h4m6 0h8M3 17h9m6 0h3" />
+          <circle cx="10" cy="7" r="3" />
+          <circle cx="15" cy="17" r="3" /></svg
+        >管理
+      </button>
+    </header>
+    <main hidden>
+      <img src="../assets/observatory.svg" width="270" alt="" />
+      <h1>两个雷达都已关闭</h1>
+      <p>收藏和设置已保留。开启任一雷达即可继续。</p>
+      <button id="restart">选择雷达</button>
+    </main>
+    <dialog aria-labelledby="title">
+      <form method="dialog">
+        <h2 id="title">雷达管理</h2>
+        <button aria-label="关闭">×</button>
+      </form>
+      <p>关闭后停止检查和提醒，保留本地数据。</p>
+      <label
+        ><svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M12 2l9 5v10l-9 5-9-5V7zM3 7l9 5 9-5m-9 5v10M7.5 4.5l9 5" /></svg
+        ><span>模型雷达<em>新模型、价格、热度与评测</em></span
+        ><input type="checkbox" role="switch" id="model"
+      /></label>
+      <label
+        ><svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M6 4h12v5a6 6 0 0 1-12 0zM6 6H2q0 6 5 6m11-6h4q0 6-5 6M12 15v5m-5 1h10" /></svg
+        ><span>竞赛雷达<em>高校赛题、公告与截止提醒</em></span
+        ><input type="checkbox" role="switch" id="competition"
+      /></label>
+      <output role="status"></output>
+      <form method="dialog"><button class="done">完成</button></form>
+    </dialog>
+    <script type="module" src="hub.js"></script>
+  </body>
+</html>

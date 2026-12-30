@@ -121,10 +121,6 @@ export function priceText(m) {
   return fmtMoney(p.prompt) + ' / ' + fmtMoney(p.completion);
 }
 
-function sourceChips(m) {
-  return (m.sources || []).map(s => chip(s, s === 'openrouter' ? 'acc' : null));
-}
-
 export function renderDescription(m, state, actions) {
   const d = descriptionFor(m, { aiDescs: state && state.aiDescs, now: state && state.now });
   const box = h('div', { class: 'desc-box' });
@@ -275,8 +271,8 @@ export function renderCard(m, index, state, actions) {
   });
   const desc = descriptionFor(m, { aiDescs: state.aiDescs, now: state.now });
   const head = h('div', { class: 'card-head' }, [
-    h('span', { class: 'rank', text: '#' + (index + 1) }),
-    checkbox,
+    h('span', { class: 'rank', text: String(index + 1).padStart(2, '0') }),
+    h('label', { class: 'compare-check' }, [checkbox, '对比']),
     (() => {
       const watched = ((state.settings && state.settings.watchlist) || []).includes(m.key);
       return h('button', {
@@ -286,13 +282,13 @@ export function renderCard(m, index, state, actions) {
         onclick: () => actions.toggleWatch(m.key)
       });
     })(),
-    h('div', { style: { flex: '1', minWidth: '0' } }, [
+    h('div', { class: 'identity' }, [
       h('div', { class: 'card-title', text: m.name }),
       h('div', { class: 'card-sub' }, [
         h('span', { class: 'chip chip-acc', style: { cursor: 'pointer' }, title: '只看该厂商', text: vendorDisplay(m.vendor), onclick: () => actions.setFilter({ vendor: m.vendor }) }),
-        h('span', { text: modelDate(m) ? fmtDate(modelDate(m)) + ' · ' + fmtAgo(modelDate(m)) : '发布日期未知' }),
+        h('span', { text: modelDate(m) ? fmtDate(modelDate(m)) : '发布日期未知', title: modelDate(m) ? fmtAgo(modelDate(m)) : null }),
         ...tagsOf(m).map(t => chip(t)),
-        ...sourceChips(m),
+
         m.confidence === 'probable' ? chip('疑似同一模型', 'warn') : null,
         cov < 50 ? chip('数据不足 ' + cov + '%', 'warn') : null,
         Object.keys(m.priceConflicts || {}).length ? chip('价格源有差异', 'warn') : null
@@ -314,19 +310,22 @@ export function renderCard(m, index, state, actions) {
   body.appendChild(heat);
   const metrics = h('div', { class: 'metrics' });
   const add = (label, value) => { if (value === null || value === undefined) return; metrics.appendChild(h('span', {}, [h('span', { class: 'muted', text: label + ' ' }), h('b', { text: String(value) })])); };
-  add('价格', priceText(m));
-  add('上下文', m.context ? fmtTokens(m.context) : null);
-  add('质量', qualityLabel(m));
-  add('性价比', m.valuePct === null ? null : m.valuePct + '分');
-  add('开源', m.openWeights === true ? '是' : null);
+  add('价格', priceText(m) || '—');
+  add('上下文', m.context ? fmtTokens(m.context) : '—');
+  add('质量', qualityLabel(m) || '—');
+  add('性价比', m.valuePct == null ? '—' : m.valuePct + '分');
+
   body.appendChild(metrics);
   const more = h('div', { class: 'metrics', style: { marginLeft: 'auto' } }, [
     btn(expanded ? '收起' : '详情', () => actions.toggleExpand(m.key), 'ghost'),
     m.meta && m.meta.pageUrl ? h('a', { class: 'link small', href: m.meta.pageUrl, target: '_blank', rel: 'noreferrer', text: '页面' }) : null,
     m.meta && m.meta.hfRepo ? h('a', { class: 'link small', href: 'https://huggingface.co/' + m.meta.hfRepo, target: '_blank', rel: 'noreferrer', text: 'HF' }) : null
   ].filter(Boolean));
-  body.appendChild(more);
   card.appendChild(body);
+  const sources = (m.sources || []).join(' · ');
+  card.appendChild(h('div', { class:'model-footer' }, [
+    h('span', { class:'model-sources', text:sources, title:sources }), more
+  ]));
   if (expanded) card.appendChild(renderDetail(m, actions, state));
   return card;
 }
@@ -407,7 +406,7 @@ export function renderWatch(state, actions) {
     ]));
   }
   table.appendChild(tbody);
-  wrap.appendChild(table);
+  wrap.appendChild(h('div',{class:'table-wrap'},[table]));
   return wrap;
 }
 
@@ -507,8 +506,41 @@ export function renderRadar(state, actions) {
   return wrap;
 }
 
+// Calendar days in Beijing. The trend excludes entries without a release date.
+export function releaseSummary(models, now = Date.now()) {
+  const bins = Array(30).fill(0);
+  const dayNumber = ms => Math.floor((ms + 8 * 3600000) / DAY);
+  const today = dayNumber(now);
+  let open = 0;
+  for (const m of models) {
+    if (m.openWeights === true) open++;
+    const age = today - dayNumber(m.releasedAt);
+    if (m.releasedAt && age >= 0 && age < bins.length) bins[29 - age]++;
+  }
+  return { bins, open, today };
+}
+
+function modelOverview({ models, now }) {
+  const { bins, open, today } = releaseSummary(models, now);
+  const sum = counts => counts.reduce((a,b) => a + b, 0);
+  const peak = Math.max(1,...bins);
+  const stat = (name,count) => h('div', {class:'stat'}, [
+    h('span',{text:name}), h('b',{text:count.toLocaleString('en-US')})
+  ]);
+  return h('section',{class:'overview', 'aria-label':'全部收录模型概览'},[
+    stat('收录模型',models.length),stat('近 7 日发布',sum(bins.slice(-7))),stat('开放权重',open),
+    h('div',{class:'release-trend'},[
+      h('span',{text:'近 30 日发布 · '+sum(bins)}),
+      h('div',{class:'histogram'},bins.map((n,i) => h('i',{
+        title:new Date((today-29+i)*DAY).toISOString().slice(5,10)+' 发布 '+n+' 个',
+        style:{height:Math.max(4, n / peak * 100)+'%',opacity:n ? 1 : .25}
+      })))
+    ])
+  ]);
+}
 export function renderRadarToolbar(state, actions) {
-  const wrap = h('div');
+  const wrap = h('div', {class:'radar-toolbar'});
+  wrap.appendChild(modelOverview(state));
   const f = state.filters;
   const filters = h('div', { class: 'filters' });
   const seg = h('div', { class: 'seg' });
@@ -520,12 +552,27 @@ export function renderRadarToolbar(state, actions) {
     type: 'search', placeholder: '搜索模型 / 厂商 / ID', value: state.query,
     oninput: (e) => actions.setFilter({ query: e.target.value })
   }));
-  const sortSeg = h('div', { class: 'seg' });
+  const sortSeg = h('div', { class: 'seg sorting' });
   for (const s of SORTS) sortSeg.appendChild(h('button', { class: state.sort === s.id ? 'on' : '', text: s.label, onclick: () => actions.setFilter({ sort: s.id }) }));
   filters.appendChild(sortSeg);
+  const count = Object.values(f).filter(Boolean).length;
+  const sortMenu = h('select', {
+    class:'mobile-sort', 'aria-label':'排序方式', onchange:e=>actions.setFilter({sort:e.target.value})
+  }, SORTS.map(s=>h('option',{value:s.id,selected:state.sort===s.id,text:s.label+'排序'})));
+  const advanced = h('button',{
+    class:'btn mobile-filter', 'aria-expanded':String(!!state.filtersOpen), 'aria-controls':'advanced-filters',
+    text: (state.filtersOpen ? '收起' : '筛选') + (count ? ' ' + count : ''),
+    onclick:()=>{
+      state.filtersOpen = !state.filtersOpen;
+      advanced.setAttribute('aria-expanded',String(state.filtersOpen));
+      advanced.textContent = (state.filtersOpen ? '收起' : '筛选') + (count ? ' ' + count : '');
+      quick.classList.toggle('shown',state.filtersOpen);
+    }
+  });
+  filters.append(sortMenu,advanced);
   wrap.appendChild(filters);
 
-  const quick = h('div', { class: 'filters' });
+  const quick = h('div', { id:'advanced-filters', class: 'filters quick' + (state.filtersOpen ? ' shown' : '') });
   const toggles = [
     ['openWeights', '仅开源权重'], ['free', '仅免费'], ['vision', '仅视觉'], ['scored', '有评测分'], ['priced', '有价格']
   ];
@@ -538,18 +585,17 @@ export function renderRadarToolbar(state, actions) {
   const watchCount = ((state.settings && state.settings.watchlist) || []).length;
   quick.appendChild(h('label', { class: 'check' }, [
     h('input', { type: 'checkbox', checked: f.watched || null, onchange: (e) => actions.setFilter({ watched: e.target.checked }) }),
-    '★ 只看关注' + (watchCount ? '（' + watchCount + '）' : '')
+    '只看关注' + (watchCount ? '（' + watchCount + '）' : '')
   ]));
   quick.appendChild(h('label', { class: 'check' }, [
     h('input', { type: 'checkbox', checked: f.groupFamily || null, onchange: (e) => actions.setFilter({ groupFamily: e.target.checked }) }),
-    '族视图（同系列折叠）'
+    '折叠同系列'
   ]));
   quick.appendChild(h('span', { class: 'sep' }));
-  quick.appendChild(h('span', { class: 'small muted', text: '最低完整度' }));
-  quick.appendChild(h('input', {
+  quick.appendChild(h('label', { class: 'check' }, ['最低完整度', h('input', {
     type: 'number', min: '0', max: '100', step: '10', style: { width: '58px' }, value: String(f.minCoverage || 0),
     onchange: (e) => actions.setFilter({ minCoverage: Number(e.target.value) || 0 })
-  }));
+  })]));
   if (f.vendor) {
     quick.appendChild(chip('厂商: ' + vendorDisplay(f.vendor), 'acc'));
     quick.appendChild(btn('清除', () => actions.setFilter({ vendor: null }), 'ghost'));
@@ -566,7 +612,7 @@ export function renderAiBar(state, actions) {
   const descs = state.aiDescs || {};
   const have = state.models.filter(m => descs[m.key] && descs[m.key].text).length;
   if (!aiReady(ai)) {
-    bar.appendChild(h('span', { class: 'small muted', text: '模型说明默认为内置规则生成的中文简介；想要更贴合模型的写法，可在"设置 → AI 接入"里填自己的 API。' }));
+    bar.hidden = true;
     return bar;
   }
   const job = state.aiJob || {};
@@ -589,7 +635,7 @@ export function renderRadarList(state, actions) {
   const resolved = resolveRadarList(state.models, state);
   const list = sortModels(resolved.list, state.sort);
   const windowLabel = (WINDOW_CHOICES.find(w => w.id === resolved.window) || {}).label || resolved.window;
-  wrap.appendChild(h('div', { class: 'small muted', text: '共 ' + state.models.length + ' 个模型，筛选后 ' + list.length + ' 个' + (resolved.widened ? '（已把时间窗放宽到 ' + windowLabel + '）' : '') + (list.length > 300 ? '（仅显示前 300）' : '') }));
+  wrap.appendChild(h('div', { class: 'result-line', text: '匹配模型　' + list.length + (resolved.widened ? '（已把时间窗放宽到 ' + windowLabel + '）' : '') + (list.length > 300 ? '（仅显示前 300）' : '') }));
 
   const labelOf = (id) => (WINDOW_CHOICES.find(w => w.id === id) || {}).label || id;
   if (resolved.strict) {
@@ -708,7 +754,7 @@ export function renderCompare(state, actions) {
   ]);
   wrap.appendChild(bar1);
   if (!picked.length) {
-    wrap.appendChild(h('div', { class: 'empty', text: '在"雷达"里勾选 2–6 个模型即可并排对比。也可以先在雷达里按性价比排序，选出便宜的好模型。' }));
+    wrap.appendChild(h('div', { class: 'empty', text: '在模型动态中勾选 2–6 个模型，即可并排比较价格、上下文和评测分。' }));
     return wrap;
   }
   const table = h('table', { class: 'cmp' });
@@ -743,7 +789,7 @@ export function renderCompare(state, actions) {
     tbody.appendChild(tr);
   }
   table.appendChild(tbody);
-  wrap.appendChild(table);
+  wrap.appendChild(h('div',{class:'table-wrap'},[table]));
   wrap.appendChild(h('div', { class: 'small muted', style: { marginTop: '6px' }, text: '绿色为该行最优值。热度分受权重影响，可在"设置"里调整。' }));
   return wrap;
 }
@@ -1068,7 +1114,7 @@ export function renderDiag(state, actions) {
 }
 
 export function renderSettings(state, actions) {
-  const wrap = h('div');
+  const wrap = h('div',{class:'model-settings'});
   const st = state.settings;
 
   const srcRows = state.sources.map(s => {

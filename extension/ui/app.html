@@ -1,37 +1,80 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="zh-CN">
-<head>
-<meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>LLM Radar</title>
-<link rel="stylesheet" href="app.css" />
-<link rel="icon" href="data:," />
-</head>
-<body>
-<header class="topbar">
-  <div class="brand">
-    <span class="logo">◎</span>
-    <span class="title">LLM Radar</span>
-    <span id="badge-new" class="pill hidden"></span>
-  </div>
-  <div class="actions">
-    <span id="updated" class="muted small"></span>
-    <button id="btn-refresh" class="btn primary">刷新</button>
-    <button id="btn-tab" class="btn" title="在新标签页打开">↗</button>
-  </div>
-</header>
-<nav class="tabs" id="tabs">
-  <button class="tab" data-tab="radar">雷达</button>
-  <button class="tab" data-tab="watch">关注 <span id="watch-count" class="pill hidden"></span></button>
-  <button class="tab" data-tab="timeline">日历</button>
-  <button class="tab" data-tab="compare">对比 <span id="sel-count" class="pill hidden"></span></button>
-  <button class="tab" data-tab="chart">图表</button>
-  <button class="tab" data-tab="diag">诊断</button>
-  <button class="tab" data-tab="settings">设置</button>
-</nav>
-<main id="view" class="view"></main>
-<div id="progress" class="progress hidden"></div>
-<div id="toast" class="toast hidden"></div>
-<script type="module" src="app.js"></script>
-</body>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>RadarScope</title>
+    <link rel="stylesheet" href="theme.css" />
+    <link rel="stylesheet" href="app.css" />
+    <link rel="icon" href="data:," />
+  </head>
+  <body>
+    <aside class="rail">
+      <div class="rail-title">模型导航</div>
+      <nav id="tabs">
+        <button class="tab" data-tab="radar">
+          <svg class="line-icon" aria-hidden="true" viewBox="0 0 24 24">
+            <path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z" /></svg
+          ><span class="wide">模型动态</span><span class="compact">雷达</span>
+        </button>
+        <button class="tab" data-tab="watch">
+          <svg class="line-icon" aria-hidden="true" viewBox="0 0 24 24">
+            <path d="M12 2.8l3 6 6.7 1-4.9 4.7 1.2 6.6-6-3.1-6 3.1 1.2-6.6L2.3 9.8 9 8.8z" /></svg
+          ><span class="wide">我的关注</span><span class="compact">关注</span
+          ><span id="watch-count" class="pill hidden"></span>
+        </button>
+        <button class="tab" data-tab="timeline">
+          <svg class="line-icon" aria-hidden="true" viewBox="0 0 24 24">
+            <path d="M4 5h16v16H4zM8 3v4m8-4v4M4 10h16m-12 5h3" /></svg
+          ><span class="wide">发布日历</span><span class="compact">日历</span>
+        </button>
+        <button class="tab" data-tab="compare">
+          <svg class="line-icon" aria-hidden="true" viewBox="0 0 24 24">
+            <path d="M3 6h7v14H3zM14 3h7v17h-7z" /></svg
+          ><span class="wide">模型对比</span><span class="compact">对比</span
+          ><span id="sel-count" class="pill hidden"></span>
+        </button>
+        <button class="tab" data-tab="chart">
+          <svg class="line-icon" aria-hidden="true" viewBox="0 0 24 24">
+            <path d="M3 3v18h18M7 15l5-6 4 3 5-6" /></svg
+          ><span class="wide">价格与性能</span><span class="compact">图表</span>
+        </button>
+        <button class="tab" data-tab="diag">
+          <svg class="line-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M2 12h5l3-8 4 16 3-8h5" /></svg
+          ><span class="wide">来源诊断</span><span class="compact">诊断</span>
+        </button>
+        <button class="tab" data-tab="settings">
+          <svg class="line-icon" aria-hidden="true" viewBox="0 0 24 24">
+            <path
+              d="M3 6h8m4 0h6M3 17h3m5 0h10M15 6a2 2 0 1 1-4 0 2 2 0 1 1 4 0M11 17a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0"
+            /></svg
+          ><span class="wide">偏好设置</span><span class="compact">设置</span>
+        </button>
+      </nav>
+      <div class="rail-bottom">本地存储<br />定时检查公开数据源</div>
+    </aside>
+    <header class="topbar">
+      <div class="brand">
+        <h1 class="title">模型动态</h1>
+        <span id="badge-new" class="pill hidden"></span>
+        <span id="updated" class="muted small"></span>
+      </div>
+      <div class="actions">
+        <button id="btn-refresh" class="btn" aria-label="刷新来源" title="刷新来源">
+          <svg class="line-icon" aria-hidden="true" viewBox="0 0 24 24">
+            <path d="M21 4v6h-6M3 20v-6h6M21 10A9 9 0 0 0 5 6M3 14a9 9 0 0 0 16 4" />
+          </svg>
+        </button>
+        <button id="btn-tab" class="btn" title="在新标签页打开" aria-label="在新标签页打开">
+          <svg class="line-icon" aria-hidden="true" viewBox="0 0 24 24">
+            <path d="M14 3h7v7m0-7L10 14M9 5H4v15h15v-6" />
+          </svg>
+        </button>
+      </div>
+    </header>
+    <main id="view" class="view"></main>
+    <div id="progress" class="progress hidden"></div>
+    <div id="toast" class="toast hidden"></div>
+    <script type="module" src="app.js"></script>
+  </body>
 </html>

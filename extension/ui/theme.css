@@ -1,0 +1,190 @@
+:root {
+  --rail: 206px;
+  --gutter: clamp(25px, 3.1vw, 54px);
+  --paper: #f4f6fa;
+  --ink: #172640;
+  --muted: #61718b;
+  --border: #dee4ee;
+  --brand: #235ace;
+  --soft: #e9f0fe;
+  --midnight: #12233f;
+  --shadow: 0 2px 4px #19335f05, 0 1px 2px #19335f04;
+  --font: 'Inter', 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+}
+:focus-visible {
+  outline: 2px solid #598ef0;
+  outline-offset: 2px;
+}
+:is(input, select, textarea) {
+  accent-color: var(--brand);
+}
+button,
+select,
+input,
+textarea {
+  font-family: inherit;
+}
+button {
+  cursor: pointer;
+}
+.rail {
+  position: fixed;
+  inset: 0 auto 0 0;
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+  width: var(--rail);
+  padding: 24px 14px;
+  background: var(--midnight);
+  color: #c6d3e8;
+}
+.rail-title {
+  color: #91a5c4;
+  font-size: 12px;
+  padding: 2px 16px 16px;
+  letter-spacing: 0.08em;
+}
+.rail nav {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.rail nav button {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 13px;
+  font: 500 14px/1.45 var(--font);
+  padding: 12px 16px;
+  border: 0;
+  border-radius: 8px;
+  color: inherit;
+  background: none;
+  white-space: nowrap;
+}
+.rail svg,
+.line-icon {
+  width: 19px;
+  height: 19px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  stroke-width: 1.7;
+  flex: none;
+}
+.rail nav button:hover {
+  color: #fff;
+  background: #ffffff0d;
+}
+.rail nav button:is(.on, .active) {
+  background: #2c60d5;
+  color: white;
+  font-weight: 600;
+}
+.rail nav button:nth-last-child(2) {
+  margin-top: 24px;
+}
+.rail nav button:nth-last-child(2)::before {
+  content: '';
+  position: absolute;
+  top: -15px;
+  left: 14px;
+  right: 14px;
+  height: 1px;
+  background: #ffffff15;
+}
+.rail-bottom {
+  margin-top: auto;
+  padding: 28px 14px 4px;
+  color: #97aaca;
+  font-size: 12px;
+  line-height: 1.8;
+}
+.rail-bottom button {
+  margin-top: 8px;
+  color: #d3def0;
+  font-size: 12px;
+  padding: 0;
+}
+.rail nav :is(b, .pill) {
+  font-size: 11px;
+  line-height: 18px;
+  min-width: 18px;
+  background: #ffffff20;
+  color: white;
+  font-weight: 600;
+  border-radius: 5px;
+  padding: 0 4px;
+  margin-left: auto;
+}
+@media (max-width: 1020px) {
+  :root {
+    --rail: 165px;
+    --gutter: 22px;
+  }
+  .rail {
+    padding: 22px 10px;
+  }
+  .rail nav button {
+    padding: 12px 14px;
+  }
+}
+@media (max-width: 760px) {
+  :root {
+    --rail: 0px;
+    --gutter: clamp(12px, 4vw, 22px);
+  }
+  .rail {
+    position: static;
+    flex: none;
+    width: 100%;
+    padding: 0 5px;
+    overflow: visible;
+  }
+  .rail-title,
+  .rail-bottom,
+  .rail nav button:nth-last-child(2)::before {
+    display: none;
+  }
+  .rail nav {
+    flex-direction: row;
+    gap: 0;
+  }
+  .rail nav button,
+  .rail nav button:nth-last-child(2) {
+    margin: 0;
+    flex: 1;
+    justify-content: center;
+    flex-direction: column;
+    gap: 4px;
+    font-size: 11.5px;
+    padding: 10px 0 8px;
+    border-radius: 0;
+  }
+  .rail nav button:is(.on, .active) {
+    background: #ffffff0e;
+    box-shadow: inset 0 -3px #87acff;
+  }
+  .rail nav :is(b, .pill) {
+    position: absolute;
+    right: 1px;
+    top: 4px;
+    font-size: 10px;
+    line-height: 15px;
+    min-width: 15px;
+    padding: 0 3px;
+    background: #446dcc;
+  }
+  .rail svg {
+    width: 18px;
+    height: 18px;
+  }
+}
+@media (max-width: 340px) {
+  .rail nav button {
+    font-size: 11px;
+  }
+}

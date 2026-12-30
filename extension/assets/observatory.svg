@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 620 200" fill="none">
+ <defs>
+  <linearGradient id="haze" x1="0" x2="0" y2="1">
+   <stop stop-color="#447eff" stop-opacity="0"/>
+   <stop offset="1" stop-color="#a6dfff" stop-opacity=".84"/>
+  </linearGradient>
+  <linearGradient id="edge"><stop stop-color="white" stop-opacity="0"/><stop offset=".31" stop-color="white"/></linearGradient>
+  <mask id="fade"><rect width="620" height="200" fill="url(#edge)"/></mask>
+  <linearGradient id="dish" x2=".9" y2=".5"><stop stop-color="#fff"/><stop offset=".72" stop-color="#c9e2ff"/><stop offset="1" stop-color="#709bea"/></linearGradient>
+  <pattern id="sky" width="131" height="76" patternUnits="userSpaceOnUse">
+   <path stroke="#fff" stroke-linecap="round" opacity=".65" d="M18 56h.3M112 10h.6M53 22h.4M101 48h.3M67 63h.3M7 30h.5"/>
+   <circle cx="35" cy="8" r="1" fill="#a3deff"/>
+  </pattern>
+  <g id="array">
+    <path d="M-8 25h16l15 51H-23Z" fill="#0a245b"/>
+    <path d="M-8 25H0L-8 76H-23Z" fill="#477bce"/>
+    <path d="M-8 25h16l15 51H-23ZM-14 48l32 21M14 48l-32 21M-10 35h20" stroke="#b5ddff" stroke-width="1.3"/>
+    <path d="M-27 74h54v6h-54z" fill="#102b67"/>
+    <path d="M-26 74h18v6h-18z" fill="#709ee4"/>
+    <g transform="rotate(-28)">
+     <path d="M-18 24h36l-7 14H-8Z" fill="#0e306f" stroke="#8ebcff"/>
+     <path d="M-72 0Q-59 33 0 33T72 0Z" fill="#234884" stroke="#a5caff" stroke-width="1.2"/>
+     <path d="M-66 4L-9 32M-42 6L-6 32M-20 3L-4 32M66 4L9 32M42 6L6 32M20 3L4 32M0 8v24" stroke="#9fbfeb" stroke-width="1.2"/>
+     <path d="M-73 0Q-40 46 23 25Q61 15 73 0Z" fill="url(#dish)"/>
+     <ellipse rx="73" ry="12.5" fill="#7fa7f1" stroke="#f8fcff" stroke-width="2"/>
+     <path d="M-68 2Q-5 -14 68 2Q10 22-68 2" fill="#cee5ff"/>
+     <path d="M-60 0L0 -53L60 0M-25 11L0 -53L25 11" stroke="#eef7ff" stroke-width="1.65"/>
+     <path d="M-6 -55H6L4 -45h-8Z" fill="#123276" stroke="#edf9ff"/>
+     <circle cy="-58" r="3.1" fill="#ffca76"/>
+    </g>
+    <circle cy="31" r="7" fill="#0a275b" stroke="#abcfff" stroke-width="1.6"/>
+    <circle cy="31" r="2.5" fill="#9bbef3"/>
+  </g>
+ </defs>
+ <g mask="url(#fade)">
+  <rect width="620" height="200" fill="url(#haze)"/>
+  <rect width="620" height="160" fill="url(#sky)"/>
+  <g stroke="#c4deff" stroke-width=".85">
+   <path d="M54 145C180 137 369 -8 594 16M116 176Q313 -18 506 6" opacity=".5"/>
+   <path d="M168 16L221 53L280 36L324 60L381 48M530 75l40 -26 43 9" opacity=".6"/>
+   <path d="M191 106l75 -58M507 52l42 -31" opacity=".55"/>
+   <circle cx="221" cy="53" r="8" opacity=".45"/>
+   <circle cx="381" cy="48" r="13" opacity=".5"/>
+   <circle cx="381" cy="48" r="20" stroke-dasharray="2 4" opacity=".55"/>
+  </g>
+  <g fill="#fff"><circle cx="168" cy="16" r="2"/><circle cx="221" cy="53" r="2.6"/><circle cx="280" cy="36" r="2.2"/><circle cx="324" cy="60" r="2"/><circle cx="570" cy="49" r="2"/><circle cx="530" cy="75" r="1.5"/></g>
+  <path fill="#75a6ed" d="M0 179L132 146 172 152 224 124 265 135 282 117 299 119 345 97 364 107 408 116 482 103 510 110 540 94 573 101 620 81V200H0Z"/>
+  <path fill="#447acc" d="M0 180L112 151 150 168 203 137 233 153 287 132 324 149 391 122 431 130 506 105 538 124 587 109 620 112V200H0Z"/>
+  <path fill="#2759ac" d="M0 200L134 179 177 166 216 168 292 144 351 163 414 141 473 150 541 128 620 115V200Z"/>
+  <use href="#array" transform="translate(244 148)scale(.38)"/>
+  <use href="#array" transform="translate(565 126)scale(.41)"/>
+  <use href="#array" transform="translate(409 98)"/>
+  <path fill="#173e85" d="M0 196L96 186 157 197 186 183 241 176 308 175 329 179 380 171 437 171 449 176 518 158 541 157 551 154 596 153 620 143V200H0Z"/>
+  <path fill="#0e2b63" d="M0 200L307 191 366 176 432 176 495 191 550 174 620 167V200Z"/>
+  <g stroke="#aecffe" opacity=".8"><path d="M477 174v-39m-8 38 8-30 8 30m-15-9h14m-11-9h8"/><path d="M291 175v-23m-6 23 6-18 6 18"/></g>
+  <g fill="#ffcd8d"><circle cx="477" cy="134" r="1.8"/><circle cx="291" cy="151" r="1.5"/><path d="M354 181h5v2h-5zm9 0h5v2h-5zm9 0h5v2h-5zM521 164h4v2h-4zm8 0h4v2h-4z"/></g>
+ </g>
+</svg>

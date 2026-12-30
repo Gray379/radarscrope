@@ -37,6 +37,7 @@ export async function refreshSource(id, opts = {}) {
   const urls = settings.sourceUrls && settings.sourceUrls[id] ? String(settings.sourceUrls[id]).split(/[\s,]+/).filter(Boolean) : undefined;
   try {
     const out = await source.run({ settings, prev, urls, log: opts.log });
+    if (opts.signal?.aborted) return { id, cancelled: true };
     const payload = {
       id,
       fetchedAt: Date.now(),
@@ -55,6 +56,7 @@ export async function refreshSource(id, opts = {}) {
     await store.saveSourceData(id, payload);
     return { id, ok: true, count: out.partials.length, detail: payload.fetch.detail };
   } catch (err) {
+    if (opts.signal?.aborted) return { id, cancelled: true };
     const payload = {
       ...(prev || {}),
       id,
@@ -83,7 +85,7 @@ export async function refreshAll(opts = {}) {
     results.push(r);
     if (opts.onEvent) opts.onEvent(r);
   }
-  await store.saveMeta({ lastRefreshAt: Date.now() });
+  if (!opts.signal?.aborted) await store.saveMeta({ lastRefreshAt: Date.now() });
   return results;
 }
 

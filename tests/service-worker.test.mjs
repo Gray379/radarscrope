@@ -1,3 +1,4 @@
+import {feeds} from '../extension/competition/catalog.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { installFetch, installChrome, fixture, fixtureJson, fixtureBytes } from './helpers.mjs';
@@ -39,6 +40,7 @@ globalThis.chrome.runtime = {
   onMessage: { addListener: (f) => captured.listeners.message = f }
 };
 globalThis.chrome.alarms = {
+  clear: async name => { captured.alarms = captured.alarms.filter(a => a.name !== name); },
   create: async (name, info) => captured.alarms.push({ name, info }),
   onAlarm: { addListener: (f) => captured.listeners.alarm = f }
 };
@@ -47,6 +49,8 @@ globalThis.chrome.action = {
   setBadgeBackgroundColor: async () => {}
 };
 globalThis.chrome.notifications = {
+  getAll: async () => ({}),
+  clear: async () => true,
   create: (id, opts) => { captured.notifications.push(opts); return id; },
   onClicked: { addListener: (f) => captured.listeners.notifClick = f }
 };
@@ -206,4 +210,60 @@ test('刷新间隔变更后闹钟随之更新', async () => {
   await store.saveSettings({ refreshMinutes: 5 });
   const r2 = await sendMessage({ type: 'schedule' });
   assert.equal(r2.minutes, 15, '过小的间隔应被钳制到 15 分钟');
+});
+
+const toggle = (key, enabled) => sendMessage({ type: 'toggleRadar', key, enabled });
+
+test('两套雷达可分别关闭，过期闹钟、手动请求和浏览器重启均遵循开关', async () => {
+  const calls = installFetch([[/./, { status: 500, body: 'do not fetch' }]]);
+  await storage.set({ user: { saved: { 'sw-video': true } }, messages: [{ at: 1 }], badge: 3, readAt: 0 });
+  const before = await store.getSettings();
+  const disabled = await toggle('model', false);
+  assert.deepEqual(disabled.radars, { model: false, competition: true });
+  assert.equal(captured.badges.at(-1), '1');
+  assert.equal((await sendMessage({ type: 'refresh', force: true })).disabled, true);
+  await captured.listeners.alarm({ name: 'llm-radar-refresh' });
+  assert.equal((await toggle('competition', false)).ok, true);
+  assert.equal(captured.badges.at(-1), '');
+  await captured.listeners.alarm({ name: 'competition-refresh' });
+  await captured.listeners.startup();
+  assert.equal((await sendMessage({ type: 'competition', action: 'check' })).disabled, true);
+  assert.deepEqual(captured.alarms, []);
+  assert.equal(calls.length, 0);
+  assert.deepEqual(await store.getSettings(), before);
+  assert.equal((await storage.get('user')).user.saved['sw-video'], true);
+});
+
+test('并发开启只恢复对应任务，清除模型缓存不清空竞赛收藏', async () => {
+  const user = (await storage.get('user')).user;
+  await storage.set({ user: { ...user, prefs: { muted: Object.keys(feeds) } } });
+  await Promise.all([toggle('competition', true),toggle('model', true)]);
+  assert.deepEqual((await storage.get('radars')).radars, { model: true, competition: true });
+  assert.deepEqual(captured.alarms.map(a => a.name).sort(), ['competition-refresh', 'llm-radar-refresh']);
+  assert.equal((await toggle('unknown', true)).ok, false);
+  await sendMessage({ type: 'refresh' });
+  await sendMessage({ type: 'competition', action: 'wake' });
+  await captured.listeners.notifClick('competition-123');
+  assert.match(captured.tabs.at(-1).url, /hub\.html#competition\/inbox$/);
+  await captured.listeners.notifClick('llm-radar-watch-123');
+  assert.match(captured.tabs.at(-1).url, /hub\.html#watch$/);
+  await store.clearAllData();
+  assert.equal((await storage.get('user')).user.saved['sw-video'], true);
+});
+
+test('竞赛检查途中关闭会取消请求并清除检查状态', async () => {
+  await storage.set({ user: { prefs: { muted: [] } } });
+  const signals = [];
+  globalThis.fetch = (_, opts) => new Promise((resolve, reject) => {
+    signals.push(opts.signal);
+    opts.signal.addEventListener('abort', () => reject(new Error('aborted')), { once: true });
+  });
+  const running = sendMessage({ type: 'competition', action: 'check' });
+  assert.ok(await waitFor(() => signals.length === 3));
+  assert.ok((await toggle('competition', false)).ok);
+  await running;
+  assert.equal(signals.length, 3);
+  assert.ok(signals.every(s => s.aborted));
+  assert.equal((await storage.get('checking')).checking, 0);
+  assert.deepEqual(captured.alarms.map(a => a.name), ['llm-radar-refresh']);
 });

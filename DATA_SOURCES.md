@@ -41,12 +41,9 @@
 
 ## 5. LiveBench
 
-- 评测表端点形如 https://livebench.ai/table_YYYY_MM_DD.csv ，**日期不可预测**，因此适配器会：
-  1. 抓 https://livebench.ai/ 取出 static/js/main.<hash>.js ；
-  2. 从 bundle 里提取日期数组（形如 ["2024-06-24",…,"2026-06-25"]）并倒序探测（最多 6 次）；
-  3. 命中后抓 categories_YYYY_MM_DD.json，按官方分类口径算分类均分与总均分；
-  4. 缓存命中日期，TTL 内只发一次请求。
-- 输出：quality.lbAvg（分类均分再平均）与 quality.lbCats（分类明细）。
+读取 [LiveBench](https://livebench.ai/) 公开页面，以纯文本匹配发布日期列表，不执行远程脚本。优先读 `data/YYYYMMDD/table.csv` 和 `categories.json`，兼容 `v1/table_YYYY_MM_DD.csv` 与旧目录格式。发布目录缓存约六天，抓取失败后重新发现。
+
+`quality.lbCats` 为有效任务的分类均分，`quality.lbAvg` 按分类表中的 `_overall_weights` 加权，未指定的权重取 1。缺失值不计，分类表不可读时退回任务等权平均，分数可能与网站展示有差异。
 
 ## 6. Epoch AI
 

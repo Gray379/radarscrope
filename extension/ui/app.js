@@ -69,6 +69,7 @@ async function persist(patch, options) {
 
 async function reload() {
   const merged = await loadMerged();
+  state.toolbar = null;
   state.models = merged.models;
   state.data = merged.data;
   state.settings = merged.settings;
@@ -90,6 +91,10 @@ function renderProgress() {
   }
   progressEl.classList.remove('hidden');
   clear(progressEl);
+  if (!state.progress.length) {
+    progressEl.textContent = '后台正在同步模型数据，已有记录可继续浏览。';
+    return;
+  }
   progressEl.appendChild(h('div', {}, [
     h('b', { text: '正在抓取数据… ' }),
     h('span', { text: state.progress.filter(p => p.done).length + ' / ' + state.progress.length })
@@ -106,7 +111,8 @@ function render() {
   selCountEl.classList.add('gray');
   selCountEl.textContent = String(state.selected.size);
   refreshBtn.disabled = state.refreshing;
-  refreshBtn.textContent = state.refreshing ? '抓取中…' : '刷新';
+  refreshBtn.title = state.refreshing ? '正在刷新' : '刷新来源';
+  document.querySelector('.topbar .title').textContent = tabs.querySelector('.active .wide')?.textContent || '模型动态';
   const newest = Math.max(0, ...Object.values(state.data).map(d => (d && d.fetch && d.fetch.at) || 0));
   updatedEl.textContent = newest ? '更新于 ' + fmtAgo(newest) : '尚未抓取';
 
@@ -304,9 +310,9 @@ const actions = {
     // 没勾选就导出"雷达里实际显示的这批"，与列表（含自动放宽后的时间窗）保持一致
     const list = picked.length ? picked : sortModels(resolveRadarList(state.models, state).list, state.sort);
     const stamp = new Date().toISOString().slice(0, 10);
-    if (kind === 'json') download('llm-radar-' + stamp + '.json', modelsToJson(list), 'application/json');
-    else if (kind === 'md') download('llm-radar-' + stamp + '.md', modelsToMarkdown(list), 'text/markdown');
-    else download('llm-radar-' + stamp + '.csv', modelsToCsv(list), 'text/csv');
+    if (kind === 'json') download('radarscope-' + stamp + '.json', modelsToJson(list), 'application/json');
+    else if (kind === 'md') download('radarscope-' + stamp + '.md', modelsToMarkdown(list), 'text/markdown');
+    else download('radarscope-' + stamp + '.csv', modelsToCsv(list), 'text/csv');
     toast('已导出 ' + list.length + ' 个模型');
   },
   async copyTable() {
@@ -320,10 +326,10 @@ const actions = {
     }
   },
   exportAll() {
-    download('llm-radar-all-' + new Date().toISOString().slice(0, 10) + '.json', modelsToJson(state.models), 'application/json');
+    download('radarscope-all-' + new Date().toISOString().slice(0, 10) + '.json', modelsToJson(state.models), 'application/json');
   },
   exportSettings() {
-    download('llm-radar-settings.json', JSON.stringify(state.settings, null, 2), 'application/json');
+    download('radarscope-settings.json', JSON.stringify(state.settings, null, 2), 'application/json');
   },
   exportDiag() {
     const report = SOURCES.map(s => {
@@ -331,7 +337,7 @@ const actions = {
       const f = d.fetch || {};
       return { id: s.id, label: s.label, ok: Boolean(f.ok), error: f.error || null, at: f.at || 0, detail: f.detail || '', url: f.url || '', items: (d.items || []).length, preview: (d.preview || '').slice(0, 600) };
     });
-    download('llm-radar-diag.json', JSON.stringify({ generatedAt: Date.now(), version: chrome.runtime.getManifest().version, sources: report, counts: { models: state.models.length } }, null, 2), 'application/json');
+    download('radarscope-diag.json', JSON.stringify({ generatedAt: Date.now(), version: chrome.runtime.getManifest().version, sources: report, counts: { models: state.models.length } }, null, 2), 'application/json');
   },
   async clearAll() {
     await store.clearAllData();
@@ -475,22 +481,38 @@ document.getElementById('tabs').addEventListener('click', (e) => {
   const b = e.target.closest('.tab');
   if (!b) return;
   state.tab = b.dataset.tab;
+  view.scrollTop = 0;
+  if (window !== parent && location.protocol === 'chrome-extension:') {
+    history.replaceState(null, '', '#' + state.tab);
+    parent.history.replaceState(null, '', '#' + state.tab);
+  }
   render();
 });
 
 refreshBtn.addEventListener('click', () => doRefresh(null, true));
 document.getElementById('btn-tab').addEventListener('click', () => {
-  chrome.tabs.create({ url: chrome.runtime.getURL('ui/app.html#' + state.tab) });
+  chrome.tabs.create({ url: chrome.runtime.getURL('ui/hub.html#' + state.tab) });
 });
 
 window.addEventListener('resize', () => {
   if (state.tab === 'chart') render();
 });
 
+window.addEventListener('radar-visible', async () => {
+  if (state.refreshing || state.tab === 'settings') return;
+  await reload();
+  updateWatchUI();
+  render();
+});
+
 async function init() {
   const params = new URLSearchParams(location.search);
   const hash = (location.hash || '').replace('#', '');
   state.tab = params.get('tab') || hash || 'radar';
+  if (window === window.top && location.protocol === 'chrome-extension:') {
+    location.replace(chrome.runtime.getURL('ui/hub.html#' + state.tab));
+    return;
+  }
   await reload();
   updateWatchUI();
   render();
@@ -508,7 +530,19 @@ async function init() {
   });
   const missing = SOURCES.filter(s => state.settings.enabled[s.id] !== false && !state.data[s.id]).map(s => s.id);
   const need = [...new Set([...stale.map(([id]) => id), ...missing])];
-  if (need.length) doRefresh(need, false);
+  if (need.length) {
+    if (window === window.top) return doRefresh(need, false);
+    state.refreshing = true;
+    state.progress = [];
+    render();
+    try {
+      await chrome.runtime.sendMessage({ type: 'refresh' });
+      await reload();
+    } finally {
+      state.refreshing = false;
+      render();
+    }
+  }
 }
 
 init().catch((err) => {

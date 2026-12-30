@@ -7,11 +7,23 @@ export class HttpError extends Error {
   }
 }
 
+// Bound only in the model worker. UI requests keep their own cancellation signals.
+let radarSignal;
+export function setModelSignal(signal) { radarSignal = signal; }
+function modelController() {
+  const controller = new AbortController();
+  if (radarSignal) {
+    radarSignal.throwIfAborted();
+    return { signal: AbortSignal.any([controller.signal, radarSignal]), abort: () => controller.abort() };
+  }
+  return controller;
+}
+
 const DEFAULT_TIMEOUT = 20000;
 
 export async function fetchText(url, opts = {}) {
   const { timeoutMs = DEFAULT_TIMEOUT, headers = {}, maxBytes = 14 * 1024 * 1024, method = 'GET', body, signal, includeErrorBody = false } = opts;
-  const controller = new AbortController();
+  const controller = modelController();
   const onAbort = () => controller.abort();
   if (signal) {
     if (signal.aborted) controller.abort();
@@ -59,7 +71,7 @@ export async function fetchText(url, opts = {}) {
 
 export async function fetchBytes(url, opts = {}) {
   const { timeoutMs = DEFAULT_TIMEOUT, headers = {}, maxBytes = 12 * 1024 * 1024, method = 'GET', signal } = opts;
-  const controller = new AbortController();
+  const controller = modelController();
   const onAbort = () => controller.abort();
   if (signal) {
     if (signal.aborted) controller.abort();

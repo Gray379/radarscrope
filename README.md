@@ -1,24 +1,49 @@
-# LLM Radar — 新模型热度雷达与价格/性能对比
+# RadarScope · 模型与竞赛雷达
 
-<img src="extension/assets/icons/icon128.png" width="88" alt="LLM Radar 图标">
+**v0.6.0**　·　Chrome 116+　·　Manifest V3　·　本地运行
 
-一个 Chrome 扩展（Manifest V3，**零依赖、无后端、无构建步骤**），把多个公开数据源聚合成一份统一的模型档案：既能第一时间发现刚发布的高热度模型，也能横向对比价格、上下文、评测分和真实调用量。
+在 Chrome 侧栏关注新模型和高校竞赛，无需构建或部署服务器。模型雷达负责发现新模型、追踪价格、热度和评测。竞赛雷达优先展示国内研究生和高校赛事，覆盖数学建模、工程设计、统计分析、商业调研、创新创业、开源系统，以及视觉、多模态和 Agent 等方向。
 
-> 为什么自己造：LMArena 只有投票分、Artificial Analysis 只有评测、OpenRouter 只有用量榜、HuggingFace 只有开源仓库——**没有一个工具同时覆盖"新发布 + 热度 + 价格 + 性能"并主动提醒你**。这个扩展就是在做这件事。
+**从顶部切换雷达，右上角「管理」控制是否启用。** 两个开关互相独立。关闭某个雷达会停止该模块的后台任务和通知，保留配置与缓存。两个都关闭后仍可通过工具栏重新开启。浏览器退出期间不运行，启动时补查。
 
-## 界面预览
+[安装](#安装) · [竞赛选题与来源说明](docs/competitions.md) · [模型来源](DATA_SOURCES.md) · [模型功能](#模型功能)
 
-| 雷达（宽屏双列） | 并排对比（含 Arena 多榜单维度） |
-|---|---|
-| ![雷达](docs/screenshots/radar.png) | ![对比](docs/screenshots/compare.png) |
+## 安装
 
-| 图表（Y 轴可切 16 个指标，如编码 Elo） | 侧栏视图 | 详情（分类 Elo 条形图） |
-|---|---|---|
-| ![图表](docs/screenshots/chart.png) | ![侧栏](docs/screenshots/sidepanel.png) | ![详情](docs/screenshots/detail.png) |
+从[仓库首页](https://github.com/Gray379/radarscrope)选择 **Code → Download ZIP** 并解压，或使用本地 Git 副本。
 
-> 截图为本地预览（内置样例数据）渲染，非线上数据。
+1. Chrome 116 或更新版本中打开 `chrome://extensions` 并开启开发者模式。
+2. 点击「加载已解压的扩展程序」，选择包含 `manifest.json` 的 `extension/`。GitHub 源码包解压后须进入项目下的 `extension/`，单独打包的扩展 ZIP 则可直接选择解压后的目录。
+3. 在工具栏点扩展图标打开侧栏，使用右上角箭头打开完整看板。首次启用两套雷达，初次抓取需要一些时间。
+4. 旧版用户可在原扩展目录更新文件并点击「重新加载」。保留原扩展 ID 才能直接复用本地设置、关注和模型说明缓存。换路径加载可能生成新 ID。请先确认升级结果，避免卸载原扩展丢失数据。
 
-## 功能
+![竞赛看板](docs/screenshots/competition.png)
+
+![模型看板](docs/screenshots/models-wide.png)
+
+宽屏采用双列卡片，侧栏自动切成单列，明暗主题跟随系统。模型概览统计全库，发布分布按北京时间自然日计算，只计有发布日期的条目。侧栏的更多条件放在「筛选」里。[深色模式预览](docs/screenshots/competition-night.png)
+
+| 模型侧栏 | 竞赛侧栏 | 独立开关 |
+| --- | --- | --- |
+| ![模型](docs/screenshots/models-side.png) | ![竞赛](docs/screenshots/competition-side.png) | ![管理](docs/screenshots/radar-settings.png) |
+
+## 竞赛功能
+
+想从数学建模入手，可以点「数学建模」或搜索「研数赛」，打开[研数赛详情](docs/screenshots/math-profile.png)查看往届组队规则、成本和参赛依据。点备赛卡片的书签追踪整个系列，收到本校选拔通知后可单独添加校内截止日期。
+
+![数学建模方向的国内备赛系列](docs/screenshots/math.png)
+
+**国内重点备赛** 收录 10 个系列。研数赛、智慧城市、创“芯”、操作系统开源创新和能源装备自动检查研创网公告。统计建模、挑战杯、中国国际大学生创新大赛、正大杯市调和亚太杯中文赛项保留核验链接，须自行查看当届官网或校内通知。往届日期只供安排备赛，不触发新一届提醒。
+
+勾选「国内来源」可收窄列表。它按已识别的来源筛选，可能漏掉第三方清单中的国内比赛。未勾选时仍保留国际公开赛。项目建议用于判断能展示的能力，赛事认定和招聘权益请查当年正式文件。
+
+- 「精选」提供已核对的题目、认可依据和岗位技能示例。「发现竞赛」收集官网公告和第三方线索，按方向、赛制、资格、日期和阅读量筛选。完整规则以主办方通知为准。
+- 「系列追踪」跟踪新一届公告。点书签收藏赛题，可补充校内节点并标记进度。默认提前 14、7、3、1 天及当天提醒。「更新动态」保留变更信息。
+- 「偏好与来源」配置方向、提醒、学校和来源。按需申请学校站点权限。竞赛雷达不需要 API Key。请参阅[实际覆盖范围与局限](docs/competitions.md)。
+
+## 模型功能
+
+[模型详情](docs/screenshots/detail.png) · [并排对比](docs/screenshots/compare.png) · [价格与性能](docs/screenshots/chart.png)
 
 | 能力 | 说明 |
 |---|---|
@@ -27,7 +52,7 @@
 | 📝 中文模型说明 | 每条模型都有一句中文简介（厂商 / 开源闭源 / 模态 / 上下文 / 价格 / 评测强弱 / 热度），卡片上是两行摘要，详情里是完整版 + 上游英文原文 |
 | 🤖 可选 AI 接入 | 想要更贴合模型的写法，可填自己的 OpenAI 兼容 API（DeepSeek / OpenAI / Kimi / GLM / 硅基流动 / 本地 Ollama 都行），带**连接测试**、批量生成（可限流、可中止）、结果本地缓存 |
 | 🔥 热度分 | 可解释加权公式：新鲜度（半衰期 10 天）+ 开源社区热度 + OpenRouter 真实调用量 + 投票热度；同时给出**数据完整度**，避免"只有一个信号就满分"的误导 |
-| 🏅 质量信号覆盖广 | 内置 LMArena 人类投票（浏览器内直接解析 parquet 榜单）+ LiveBench 客观评测 + 可选 Artificial Analysis 智能指数，实测 2535 个模型里有 404 个带质量分 |
+| 🏅 质量信号覆盖广 | 内置 LMArena 人类投票（浏览器内直接解析 parquet 榜单）+ LiveBench 客观评测 + 可选 Artificial Analysis 智能指数 |
 | 📊 多榜单 + 分类维度 | LMArena 同时抓 文本综合 / 视觉 / WebDev / Agent 四个榜（可开关），并保留 **编码、数学、指令遵循、创意写作、多轮、中文、日语、韩语、专家级** 等分类 Elo——对比表和图表的 Y 轴都能按维度切换（例如"编码 Elo vs 价格"） |
 | ⚖️ 并排对比 | 勾选 2–6 个模型逐字段对比（价格、缓存价、上下文、模态、AA 指数、LiveBench 分项、Arena Elo、HF/OR 热度…），自动高亮每行最优值 |
 | 📈 性价比散点图 | 质量分 vs 混合价格（对数轴），点大小 = 热度，颜色 = 是否开放权重，点击即加入对比 |
@@ -39,17 +64,6 @@
 | 🧩 跨源合并 | 同一模型的 OpenRouter / models.dev / HuggingFace / LiveBench / Epoch 记录自动对齐为一条，带匹配置信度与**价格冲突提示**（例如 OpenRouter 折扣价 vs 官方标价） |
 | 🩺 诊断面板 | 每个源的抓取状态、耗时、条目数、错误、原始响应片段；支持单源刷新与自定义端点覆盖，源挂了 5 分钟内可自修 |
 | 📤 导出 | CSV / Markdown / JSON 导出，对比表一键复制为 Markdown |
-
-## 安装（30 秒）
-
-1. 打开 chrome://extensions
-2. 右上角开启 **开发者模式**
-3. 点 **加载已解压的扩展程序**，选择本仓库的 extension/ 目录
-4. 点工具栏 LLM Radar 图标 → 打开侧边栏；也可以在侧栏点 ↗ 在新标签页打开完整视图
-
-首次打开会自动抓取全部数据源（实测约 5 秒，合并出 2000+ 个模型），之后按 TTL 增量刷新。
-
-模型中文说明开箱可用；想让 AI 写得更贴合，再去 **设置 → AI 接入** 填自己的 API（见下文），**不填也完全能用**。
 
 ## 数据源
 
@@ -77,7 +91,6 @@
 
 ### AI 接入怎么配
 
-![AI 接入](docs/screenshots/ai.png)
 
 1. 打开 **设置 → AI 接入**，填三样东西：
    - **API 地址**：任何 OpenAI 兼容的 `/chat/completions` 端点。填 `/v1` 结尾的地址即可（`https://api.deepseek.com/v1`、`https://api.openai.com/v1`、`https://api.moonshot.cn/v1`、`https://open.bigmodel.cn/api/paas/v4`…）；不带 `/v1` 会自动补，本地 Ollama 填 `http://localhost:11434/v1`。
@@ -89,11 +102,10 @@
 
 ### 安全与隐私
 
-![明文 HTTP 拦截](docs/screenshots/ai-plaintext.png)
 
 - **Key 只存本机**：保存在 chrome.storage.local，除了你自己填的那个 API 地址之外不会发给任何第三方——扩展没有后端，请求由浏览器直连。
 - **明文 HTTP 有硬性限制**：只有 localhost / 127.0.0.1 / *.local 走 http 才被允许；如果填了 Key 又指向公网 http 地址，扩展会**直接拒绝发送**并提示改用 https（避免密钥明文过网）。局域网 IP 的明文地址需要自行在 extension/manifest.json 的 optional_host_permissions 里添加。
-- **权限按需申请**：自定义端点走 Chrome 的可选主机权限（optional_host_permissions），只有你点"测试连接 / 生成"时才按 origin 申请一次，安装时不索取任何第三方站点权限。
+- **权限按需申请**：自定义端点走 Chrome 的可选主机权限（optional_host_permissions），只有你点"测试连接 / 生成"时才按 origin 申请一次，安装时已声明固定模型源和竞赛源的主机访问权限。
 - **AI 简介可清空**：设置页有"清空 AI 简介缓存"；清空后不会自动重跑（会消耗 token）。
 
 几点说明：
@@ -138,7 +150,7 @@
 
 ### 族视图（同系列折叠）
 
-雷达工具栏勾选「族视图（同系列折叠）」，同一系列的模型会折成一行：显示版本数、价格区间（如 `$0.14 – $4.35/1M`）、最佳质量与最佳编码 Elo；点「展开」列出每个版本，每行都能勾选对比或点 ☆ 关注。
+雷达工具栏勾选「折叠同系列」，同一系列的模型会折成一行：显示版本数、价格区间（如 `$0.14 – $4.35/1M`）、最佳质量与最佳编码 Elo；点「展开」列出每个版本，每行都能勾选对比或点 ☆ 关注。
 
 家族判定规则（纯函数 `lib/family.js`，有单测覆盖）：从模型 key 里截到**第一个含数字的 token**，所以
 `qwen3-8-27b` / `qwen3-8-flash` → `qwen3`；`claude-opus-4-6` / `claude-opus-4-8` → `claude-opus-4`，而 `claude-opus-5` 是独立一族；没有版本号的 key（如 `gpt-oss`）不折叠。
@@ -153,12 +165,12 @@
 node tools/preview.mjs        # 打开 http://127.0.0.1:8787/preview.html
 ~~~
 
-预览用测试夹具喂数据，离线可用，五个页签都能点。
+本地预览只展示模型模块的样例数据。双雷达切换、竞赛和后台提醒请加载完整扩展体验。
 
 ## 开发
 
 ~~~bash
-node --test tests/*.test.mjs        # 120 个离线单测（归一化/合并/打分/8 个源适配器/多榜单与容错/全链路/后台通知/导出/中文简介/AI 客户端/列表自动放宽与严格时间窗/关注变动 diff/替代推荐/图表数学/设置存储）
+node --test tests/*.test.mjs        # 离线单测（双雷达开关/竞赛来源与提醒/归一化/合并/打分/8 个源适配器/多榜单与容错/全链路/后台通知/导出/中文简介/AI 客户端/列表自动放宽与严格时间窗/关注变动 diff/替代推荐/图表数学/设置存储）
 node tools/harness.mjs              # 真实联网跑一遍流水线，打印各源耗时、结果与热度 Top 榜
 node tools/harness.mjs huggingface  # 只跑某个源
 node tools/preview.mjs              # 用夹具数据起本地预览服务（无需装扩展）
@@ -181,7 +193,9 @@ node tools/browser-check.mjs        # 30 项真实 Chrome 渲染测试（含"连
 ~~~
 extension/
   manifest.json
-  background/service-worker.js   定时抓取、通知、角标
+  background/      双雷达调度、独立开关、通知和共享角标
+  competition/     竞赛来源、解析、提醒、偏好与界面
+  ui/hub.*         侧栏与页面的统一入口
   lib/
     http.js        超时/候选 URL/降级/POST（AI 调用也走它）
     store.js       chrome.storage 封装（Node 下自动退回内存实现，便于测试）
@@ -214,13 +228,3 @@ tools/             预览服务、夹具生成、真实抓取验证、图标生�
 扩展本体没有任何运行时依赖，只 vendored 了一个小库：
 
 - **hyparquet**（MIT，v1.31.1，约 268KB，内置于 extension/vendor/hyparquet/）：在浏览器里直接解析 LMArena 的 parquet 榜单（含内置 Snappy 解压）。许可证随源码一起保留。升级方式：`npm i hyparquet` 后把 `node_modules/hyparquet/src/` 覆盖到 `extension/vendor/hyparquet/`。
-
-## 同类产品（如果只想用现成的）
-
-- 只看榜单：LMArena、LiveBench、SWE-bench
-- 只看质量 / 价格对比：Artificial Analysis、llm-stats.com
-- 只看用量热度：OpenRouter Rankings
-- 只看开源模型：HF Trending、models.dev
-- 只看新模型时间线：Epoch AI
-
-它们各自都很强，但没有一个把"新发布 + 热度 + 价格 + 评测"合到一处并主动推送——这正是本项目的定位。

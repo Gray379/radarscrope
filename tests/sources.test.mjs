@@ -258,3 +258,20 @@ test('artificial analysis：无 Key 时报错，有 Key 时解析指数', async 
   assert.equal(claude.price.prompt, 5);
   assert.equal(claude.meta.outputSpeed, 62.3);
 });
+
+test('LiveBench 2.0 使用最新发布目录、加权分类与缓存目录', async () => {
+  const calls = installFetch([
+    [ /livebench\.ai\/$/, { body: lbIndex.html } ],
+    [ /main\.[a-z0-9]+\.js/, { body: 'dates=["20261106","20261216"]' } ],
+    [ /data\/20261216\/table\.csv/, { body: 'model,long_agentic,browser\nexample,90,30\n' } ],
+    [ /data\/20261216\/categories\.json/, { body: '{"Agent":["long_agentic"],"Browser":["browser"],"_overall_weights":{"Agent":2}}' } ]
+  ]);
+  const src = (await import('../extension/lib/sources/livebench.js')).default;
+  const result = await src.run({});
+  assert.equal(result.meta.tableDate, '2026-12-16');
+  assert.equal(result.partials[0].quality.lbAvg, 70);
+  calls.length = 0;
+  const cached = await src.run({ prev: result });
+  assert.equal(cached.partials[0].quality.lbAvg, 70);
+  assert.equal(calls.length, 2);
+});

@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 const OWNER = process.env.GH_OWNER || 'Gray379';
-const REPO = process.env.GH_REPO || 'llm-radar';
+const REPO = process.env.GH_REPO || 'radarscrope';
 const TOKEN = process.env.GH_TOKEN || process.env.GITHUB_TOKEN || '';
-const DESCRIPTION = 'Chrome 扩展：聚合 OpenRouter / models.dev / HuggingFace / LiveBench / Epoch AI / LMArena 等公开数据源，实时发现高热度新模型，并按价格与多榜单 Elo 做性能对比';
-const TOPICS = ['chrome-extension', 'llm', 'model-comparison', 'llm-pricing', 'lmarena', 'leaderboard', 'openrouter', 'manifest-v3'];
+const DESCRIPTION = 'RadarScope · 本地 Chrome 扩展，跟踪新模型、价格与评测，发现国内研究生和高校竞赛，提醒报名和提交节点。';
+const TOPICS = ['chrome-extension', 'competitions', 'llm', 'model-comparison', 'llm-pricing', 'lmarena', 'leaderboard', 'openrouter', 'manifest-v3'];
 
 if (!TOKEN) {
   console.error('缺少 GH_TOKEN 环境变量。用法：');
@@ -16,7 +16,7 @@ const api = 'https://api.github.com';
 const headers = {
   authorization: 'Bearer ' + TOKEN,
   accept: 'application/vnd.github+json',
-  'user-agent': 'llm-radar-uploader',
+  'user-agent': 'radarscope-uploader',
   'content-type': 'application/json'
 };
 

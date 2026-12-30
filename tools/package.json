@@ -1,5 +1,5 @@
 {
-  "name": "llm-radar-devtools",
+  "name": "radarscope-devtools",
   "private": true,
   "type": "module",
   "description": "仅开发用途：离线单测夹具、jsdom 冒烟、真实 Chrome 渲染测试、parquet 真值对拍。扩展本体（extension/）零依赖。",

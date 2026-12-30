@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "LLM Radar — 新模型热度雷达与对比",
-  "version": "0.4.1",
-  "description": "聚合 OpenRouter / models.dev / HuggingFace / LiveBench / Epoch AI 等公开数据源，实时发现高热度新模型并做价格与性能对比，并可用自带 Key 的 AI 生成中文模型说明。",
+  "name": "RadarScope · 模型与竞赛",
+  "version": "0.6.0",
+  "description": "跟踪新模型、热度、价格和评测，追踪国内研究生数学建模、工程创新、视觉和多模态等高校竞赛，提醒报名与提交节点。两项雷达均可独立开关。",
   "minimum_chrome_version": "116",
   "permissions": [
     "storage",
@@ -19,7 +19,11 @@
     "https://datasets-server.huggingface.co/*",
     "https://livebench.ai/*",
     "https://epoch.ai/*",
-    "https://artificialanalysis.ai/*"
+    "https://artificialanalysis.ai/*",
+    "https://cpipc.acge.org.cn/*",
+    "https://www.aicomp.cn/*",
+    "https://developer.huaweicloud.com/*",
+    "https://raw.githubusercontent.com/*"
   ],
   "optional_host_permissions": [
     "https://*/*",
@@ -32,17 +36,17 @@
     "type": "module"
   },
   "action": {
-    "default_title": "LLM Radar 侧栏",
+    "default_title": "打开模型与竞赛雷达",
     "default_icon": {
       "16": "assets/icons/icon16.png",
       "32": "assets/icons/icon32.png"
     }
   },
   "side_panel": {
-    "default_path": "ui/app.html"
+    "default_path": "ui/hub.html"
   },
   "options_ui": {
-    "page": "ui/app.html?tab=settings",
+    "page": "ui/hub.html#manage",
     "open_in_tab": true
   },
   "icons": {

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { applyFilters, resolveRadarList, WIDEN_STEPS, autoWidenMin } from '../extension/ui/views.js';
+import { releaseSummary, applyFilters, resolveRadarList, WIDEN_STEPS, autoWidenMin } from '../extension/ui/views.js';
 
 const DAY = 86400000;
 const NOW = Date.UTC(2026, 0, 20);
@@ -186,4 +186,21 @@ test('3 天窗口也能自动放宽到 7 天', () => {
   const strict = resolveRadarList(list, stateFor('3d', { windowStrict: true }));
   assert.equal(strict.window, '3d');
   assert.equal(strict.list.length, 3);
+});
+
+test('发布统计使用北京时间自然日，不将首次抓取、未来日期或超过 30 天的记录计入', () => {
+  const now = Date.parse('2026-12-30T16:05:00Z');
+  const { bins, open } = releaseSummary([
+    { releasedAt:now, openWeights:true },
+    { releasedAt:now - 6 * 60000 },
+    { releasedAt:now - 29 * DAY },
+    { releasedAt:now - 30 * DAY },
+    { firstSeen:now, openWeights:true },
+    { releasedAt:now + DAY }
+  ], now);
+  assert.equal(open,2);
+  assert.equal(bins.length,30);
+  assert.equal(bins[0],1);
+  assert.deepEqual(bins.slice(-2),[1,1]);
+  assert.equal(bins.reduce((a,b) => a + b, 0),3);
 });
